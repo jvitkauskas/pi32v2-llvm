@@ -39,6 +39,7 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializePI32V2Target() {
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializePI32V2AsmPrinterPass(PR);
   initializePI32V2SizeReducePass(PR);
+  initializePI32V2ExpandPairFramePass(PR);
   initializePI32V2PacketizePass(PR);
   initializePI32V2DAGToDAGISelLegacyPass(PR);
   // Loop rotation with header duplication also at minsize (-Oz): it saves
@@ -168,7 +169,10 @@ public:
       addPass(createPI32V2AnchorBasePass());
   }
 
+  // The pair spill and reload pseudos become word accesses first, at every
+  // optimization level.
   void addPostRegAlloc() override {
+    addPass(createPI32V2ExpandPairFramePass());
     if (getOptLevel() != CodeGenOptLevel::None)
       addPass(createPI32V2SizeReducePass());
   }

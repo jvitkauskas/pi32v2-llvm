@@ -5691,6 +5691,8 @@ def LSL_PAIR_I : PI32V2Inst32<(outs GPRPair:$r), (ins GPRPair:$r_in, Opuimm_6_1_
   let Inst{1} = n{1};
   let Inst{0} = n{0};
   let Constraints = "$r = $r_in";
+  let hasSideEffects = 0;
+  let Defs = [PSR];
 }
 def SHL3_PAIR_I : PI32V2Inst32<(outs GPRPair:$r), (ins GPRPair:$r_in, Opuimm_6_1_0_64_F:$n), "${r} <<<= ${n}"> {
   bits<3> r;
@@ -5765,6 +5767,8 @@ def LSR_PAIR_I : PI32V2Inst32<(outs GPRPair:$r), (ins GPRPair:$r_in, Opuimm_6_1_
   let Inst{1} = n{1};
   let Inst{0} = n{0};
   let Constraints = "$r = $r_in";
+  let hasSideEffects = 0;
+  let Defs = [PSR];
 }
 def ASR_PAIR_I : PI32V2Inst32<(outs GPRPair:$r), (ins GPRPair:$r_in, Opuimm_6_1_0_64_F:$n), "${r} >>>= ${n}"> {
   bits<3> r;
@@ -5802,6 +5806,8 @@ def ASR_PAIR_I : PI32V2Inst32<(outs GPRPair:$r), (ins GPRPair:$r_in, Opuimm_6_1_
   let Inst{1} = n{1};
   let Inst{0} = n{0};
   let Constraints = "$r = $r_in";
+  let hasSideEffects = 0;
+  let Defs = [PSR];
 }
 def SHIFTR_RPI_MODE_E0 : PI32V2Inst32<(outs GPR:$r), (ins GPRPair:$s, Opuimm_6_1_0_N_F:$m), "${r} = ${s} >> ${m} (up)"> {
   bits<4> r;

@@ -137,6 +137,17 @@ def STH_FI : PI32V2Pseudo<(outs), (ins GPR:$r, i32imm_op:$fi, i32imm_op:$off)>;
 }
 def ADDR_FI : PI32V2Pseudo<(outs GPR:$r), (ins i32imm_op:$fi, i32imm_op:$off)>;
 
+// A register pair's spill and reload while it is a virtual register: one instruction each, as the register
+// allocator's spiller keeps the live ranges of exactly one inserted instruction per spill or reload. Two word
+// accesses by sub-register left it with a stack slot interval and a reloaded register interval that began at the
+// second of them ("stores to dead spill slot", "no live segment at def" from -verify-machineinstrs), and the
+// allocator then reused the register or the slot while it was live. PI32V2ExpandPairFrame makes the two word
+// accesses of the physical halves right after register allocation, so nothing later sees these.
+let mayLoad = 1 in
+def LDP_FI : PI32V2Pseudo<(outs GPRPair:$r), (ins i32imm_op:$fi, i32imm_op:$off)>;
+let mayStore = 1 in
+def STP_FI : PI32V2Pseudo<(outs), (ins GPRPair:$r, i32imm_op:$fi, i32imm_op:$off)>;
+
 // Post-increment loads and stores: the access at the base register, then the
 // base plus the step, a multiple of the access size in 9 bits
 // (PI32V2DAGToDAGISel; PI32V2AsmPrinter emits the .pin.l forms, the assembler

@@ -70,17 +70,24 @@ void PI32V2InstrInfo::storeRegToStackSlot(
     bool IsKill, int FI, const TargetRegisterClass *RC, Register VReg,
     MachineInstr::MIFlag Flags) const {
   DebugLoc DL = I != MBB.end() ? I->getDebugLoc() : DebugLoc();
+  if (Src.isVirtual() && PI32V2::GPRPairRegClass.hasSubClassEq(RC)) {
+    // A virtual pair: one instruction (see STP_FI), its two words after
+    // register allocation.
+    BuildMI(MBB, I, DL, get(PI32V2::STP_FI))
+        .addReg(Src, getKillRegState(IsKill))
+        .addFrameIndex(FI)
+        .addImm(0)
+        .addMemOperand(frameMMO(MBB, FI, MachineMemOperand::MOStore))
+        .setMIFlag(Flags);
+    return;
+  }
   if (PI32V2::GPRPairRegClass.hasSubClassEq(RC) ||
       (Src.isPhysical() && PI32V2::GPRPairRegClass.contains(Src))) {
-    // A pair: its two words, the low one first (a virtual pair by its
-    // sub-registers, a physical one by its halves).
+    // A physical pair: the two words of its halves, the low one first.
     for (unsigned K = 0; K < 2; ++K) {
       unsigned Idx = K ? PI32V2::sub_hi : PI32V2::sub_lo;
       auto B = BuildMI(MBB, I, DL, get(PI32V2::STW_FI));
-      if (Src.isVirtual())
-        B.addReg(Src, getKillRegState(IsKill && K == 1), Idx);
-      else
-        B.addReg(RI.getSubReg(Src, Idx), getKillRegState(IsKill));
+      B.addReg(RI.getSubReg(Src, Idx), getKillRegState(IsKill));
       B.addFrameIndex(FI)
           .addImm(4 * K)
           .addMemOperand(frameMMO(MBB, FI, MachineMemOperand::MOStore))
@@ -101,15 +108,21 @@ void PI32V2InstrInfo::loadRegFromStackSlot(
     int FI, const TargetRegisterClass *RC, Register VReg, unsigned SubReg,
     MachineInstr::MIFlag Flags) const {
   DebugLoc DL = I != MBB.end() ? I->getDebugLoc() : DebugLoc();
+  if (Dst.isVirtual() && PI32V2::GPRPairRegClass.hasSubClassEq(RC)) {
+    // A virtual pair: one instruction (see LDP_FI).
+    BuildMI(MBB, I, DL, get(PI32V2::LDP_FI), Dst)
+        .addFrameIndex(FI)
+        .addImm(0)
+        .addMemOperand(frameMMO(MBB, FI, MachineMemOperand::MOLoad))
+        .setMIFlag(Flags);
+    return;
+  }
   if (PI32V2::GPRPairRegClass.hasSubClassEq(RC) ||
       (Dst.isPhysical() && PI32V2::GPRPairRegClass.contains(Dst))) {
     for (unsigned K = 0; K < 2; ++K) {
       unsigned Idx = K ? PI32V2::sub_hi : PI32V2::sub_lo;
       auto B = BuildMI(MBB, I, DL, get(PI32V2::LDW_FI));
-      if (Dst.isVirtual()) // the first half's definition leaves the other undefined
-        B.addReg(Dst, K == 0 ? RegState::Define | RegState::Undef : RegState::Define, Idx);
-      else
-        B.addReg(RI.getSubReg(Dst, Idx), RegState::Define);
+      B.addReg(RI.getSubReg(Dst, Idx), RegState::Define);
       B.addFrameIndex(FI)
           .addImm(4 * K)
           .addMemOperand(frameMMO(MBB, FI, MachineMemOperand::MOLoad))
@@ -369,6 +382,9 @@ unsigned PI32V2InstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
     return 4; // goto.l at most
   case PI32V2::PseudoDBNZ:
     return 4;
+  case PI32V2::LDP_FI:
+  case PI32V2::STP_FI: // two word accesses (PI32V2ExpandPairFrame)
+    return 2 * get(PI32V2::LDW_FI).getSize();
   case PI32V2::PseudoTRAP:
     return 4; // btbclr, then a 16-bit goto (never in an if block)
   case PI32V2::PseudoCALLR:

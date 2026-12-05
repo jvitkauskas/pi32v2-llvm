@@ -20,6 +20,7 @@ add_llvm_target(PI32V2CodeGen
   PI32V2AnchorBase.cpp
   PI32V2DecBranch.cpp
   PI32V2Div64Prepare.cpp
+  PI32V2ExpandPairFrame.cpp
   PI32V2FreezeReturns.cpp
   PI32V2FrameLowering.cpp
   PI32V2IfBlocks.cpp
