@@ -148,7 +148,8 @@ BitVector PI32V2RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
                       PI32V2::SSP, PI32V2::SP, PI32V2::PC})
     Reserved.set(R);
   if (MF.getSubtarget().getFrameLowering()->hasFP(MF))
-    Reserved.set(PI32V2::R7); // the frame base (docs/ABI.md section 6.3)
+    markSuperRegs(Reserved, PI32V2::R7); // the frame base (docs/ABI.md section 6.3)
+  assert(checkAllSuperRegsMarked(Reserved));
   return Reserved;
 }
 
