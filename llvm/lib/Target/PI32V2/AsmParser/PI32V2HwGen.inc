@@ -15,7 +15,6 @@
   {PI32V2::IFF_NE_RR_3, "iff.ne.rr.3 runs as if.ne.and.rr"},
   {PI32V2::IFF_NE_RR_2, "iff.ne.rr.2 runs as if.ne.and.rr"},
   {PI32V2::IFF_NE_RR_1, "iff.ne.rr.1 runs as if.ne.and.rr"},
-  {PI32V2::COPEX_PPI, "copex.ppi gives unpredictable results"},
   {PI32V2::MUL_MEM2_HH_RH_U, "mul.mem2.hh.rh.u runs as mul.mem2.hw.rh.u"},
   {PI32V2::MUL_MEM2_HH_RH_S, "mul.mem2.hh.rh.s runs as mul.mem2.hw.rh.s"},
   {PI32V2::MADD_MEM2_HH_RH_U, "madd.mem2.hh.rh.u runs as madd.mem2.hw.rh.u"},

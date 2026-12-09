@@ -605,6 +605,12 @@ def : Pat<(fadd GPR:$a, GPR:$b), (ADD_F_RRR GPR:$a, GPR:$b)>;
 def : Pat<(fsub GPR:$a, GPR:$b), (SUB_F_RRR GPR:$a, GPR:$b)>;
 def : Pat<(fmul GPR:$a, GPR:$b), (MUL_F_RRR GPR:$a, GPR:$b)>;
 def : Pat<(fdiv GPR:$a, GPR:$b), (DIV_F_RRR GPR:$a, GPR:$b)>;
+// madd.f.rrr / msub.f.rrr round the product to binary32 before accumulation,
+// matching separate fmul + fadd/fsub under strict IEEE-754.
+def : Pat<(fadd (f32 GPR:$acc), (fmul (f32 GPR:$a), (f32 GPR:$b))),
+          (MADD_F_RRR GPR:$acc, GPR:$a, GPR:$b)>;
+def : Pat<(fsub (f32 GPR:$acc), (fmul (f32 GPR:$a), (f32 GPR:$b))),
+          (MSUB_F_RRR GPR:$acc, GPR:$a, GPR:$b)>;
 def : Pat<(i32 (fp_to_sint (f32 GPR:$a))), (FTOI_TRUNC_RR GPR:$a)>;
 def : Pat<(i32 (fp_to_uint (f32 GPR:$a))), (FTOU_TRUNC_RR GPR:$a)>;
 def : Pat<(f32 (sint_to_fp (i32 GPR:$a))), (ITOF_RR GPR:$a)>;

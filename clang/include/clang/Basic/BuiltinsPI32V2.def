@@ -35,4 +35,7 @@ BUILTIN(__builtin_pi32v2_zcmp, "ii", "nc")
 BUILTIN(__builtin_pi32v2_uextra, "iiIiIi", "nc")
 BUILTIN(__builtin_pi32v2_sextra, "iiIiIi", "nc")
 
+// Math coprocessor (CORDIC / fast scalar float, mode 0..31)
+BUILTIN(__builtin_pi32v2_copex, "ULLiULLiIi", "nc")
+
 #undef BUILTIN

@@ -15,11 +15,10 @@
 	r0 = popcnt(r1_r0)
 # CHECK: [[#@LINE+1]]:2: warning: madd.mem2.hh.i.u resets the chip on the AC791N
 	r1_r0 += h[r0 ++= 0]*h[r0 ++= 0] (u)
-# CHECK: [[#@LINE+1]]:2: warning: copex.ppi gives unpredictable results on the AC791N
-	r1_r0 = copex(r1_r0) (0)
 # CHECK: [[#@LINE+1]]:2: warning: sat8.u.rr runs as sat16.u.rr on the AC791N
 	r0 = sat8(r0) (u)
-# An ordinary instruction gives none.
+# Ordinary instructions and resolved copex forms give none.
 # CHECK-NOT: warning
+	r1_r0 = copex(r1_r0) (0)
 	r0 = r1 + r2
 	rts

@@ -23,3 +23,9 @@ void irq_off(void) { __builtin_pi32v2_cli(); }
 // CHECK-LABEL: @flush(
 // CHECK: call void asm sideeffect "flush [$0]", "r,~{memory}"(i32 %a)
 void flush(int a) { __builtin_pi32v2_flush(a); }
+
+// CHECK-LABEL: @copex(
+// CHECK: call i64 asm "$0 = copex($1) (16)", "=r,r"(i64 %a)
+unsigned long long copex(unsigned long long a) {
+  return __builtin_pi32v2_copex(a, 16);
+}

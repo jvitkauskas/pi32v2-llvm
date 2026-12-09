@@ -70,6 +70,11 @@ Value *CodeGenFunction::EmitPI32V2BuiltinExpr(unsigned BuiltinID,
     return emitAsm(*this, "pfetch [$0]", "r", Void, {Arg(0)}, true);
   case PI32V2::BI__builtin_pi32v2_zcmp:
     return emitAsm(*this, "$0 = zcmp($1)", "=r,r", I32, {Arg(0)}, false);
+  case PI32V2::BI__builtin_pi32v2_copex: {
+    uint64_t Mode = ConstArg(1) & 31;
+    std::string Asm = "$0 = copex($1) (" + std::to_string(Mode) + ")";
+    return emitAsm(*this, Asm, "=r,r", Builder.getInt64Ty(), {Arg(0)}, false);
+  }
   case PI32V2::BI__builtin_pi32v2_clz: // clz(0) = 32
     return Builder.CreateBinaryIntrinsic(Intrinsic::ctlz, Arg(0),
                                          Builder.getFalse());
