@@ -26,3 +26,40 @@ entry:
   %s2 = ashr i64 %s1, 16
   ret i64 %s2
 }
+
+; The same with enough 64-bit values live in a loop that the allocator takes
+; the pair if it may: r7 is not written between its setup and its use.
+declare void @use_bytes(ptr)
+
+define i64 @vla_with_loop64(i32 %n, i64 %p, i64 %q) {
+; CHECK-LABEL: vla_with_loop64:
+; CHECK: r7 = sp
+; CHECK-NOT: {{[[:space:]]r7(_r6)? [^ ]*=}}
+; CHECK: sp = r7
+entry:
+  %vla = alloca i8, i32 %n, align 1
+  call void @use_bytes(ptr %vla)
+  %any = icmp sgt i32 %n, 0
+  br i1 %any, label %loop, label %exit
+
+loop:
+  %i = phi i32 [ %i.next, %loop ], [ 0, %entry ]
+  %a = phi i64 [ %a.next, %loop ], [ %p, %entry ]
+  %b = phi i64 [ %b.next, %loop ], [ %q, %entry ]
+  %shl = shl i64 %a, 7
+  %add = add i64 %shl, %b
+  %shr = ashr i64 %b, 3
+  %b.next = xor i64 %add, %shr
+  %addr = getelementptr inbounds i8, ptr %vla, i32 %i
+  %byte = load i8, ptr %addr, align 1
+  %zero = icmp eq i8 %byte, 0
+  %neg = sub i64 0, %add
+  %a.next = select i1 %zero, i64 %add, i64 %neg
+  %i.next = add nuw nsw i32 %i, 1
+  %done = icmp eq i32 %i.next, %n
+  br i1 %done, label %exit, label %loop
+
+exit:
+  %r = phi i64 [ %p, %entry ], [ %a.next, %loop ]
+  ret i64 %r
+}
