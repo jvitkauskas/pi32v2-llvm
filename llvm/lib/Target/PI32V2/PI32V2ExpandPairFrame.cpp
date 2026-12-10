@@ -92,15 +92,17 @@ bool PI32V2ExpandPairFrame::runOnMachineFunction(MachineFunction &MF) {
         if (MMO)
           B.addMemOperand(MF.getMachineMemOperand(MMO, 4 * K, LLT::scalar(32)));
         B.setMIFlags(MI.getFlags());
-        // The pair as a whole: killed by the second store, defined by the
-        // second load.
-        if (K == 1) {
-          if (Store && RegOp.isKill())
-            B.addReg(Pair, RegState::Implicit | RegState::Kill);
-          else if (!Store)
-            B.addReg(Pair, RegState::ImplicitDefine |
-                               getDeadRegState(RegOp.isDead()));
-        }
+        // The pair as a whole: read by both stores (a half may be defined
+        // only by the pair's implicit-def, which VirtRegRewriter adds for an
+        // undef sub-register def; the pair read keeps that def alive) and
+        // killed by the second, defined by the second load.
+        if (Store)
+          B.addReg(Pair, RegState::Implicit |
+                             getKillRegState(K == 1 && RegOp.isKill()) |
+                             getUndefRegState(RegOp.isUndef()));
+        else if (K == 1)
+          B.addReg(Pair, RegState::ImplicitDefine |
+                             getDeadRegState(RegOp.isDead()));
       }
       MI.eraseFromParent();
       Changed = true;

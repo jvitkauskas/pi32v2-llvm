@@ -11,7 +11,11 @@
 ; the machine verifier found "Instruction stores to dead spill slot" and "No
 ; live segment at def" after the greedy allocator, and the allocator reused a
 ; register that was still live. Each is one pseudo of the pair until register
-; allocation is done, then the two words of its halves.
+; allocation is done, then the two words of its halves. Both word stores read
+; the whole pair: a half may be defined only by the pair's implicit-def (an
+; undef sub-register def), and without a reader of the pair machine copy
+; propagation deleted that def and left the half's store reading an undefined
+; register.
 
 ; SPILL:     STP_FI %{{[0-9]+}}, %stack.{{[0-9]+}}, 0 :: (store (s64) into %stack.
 ; SPILL:     %{{[0-9]+}}:gprpair{{[a-z]*}} = LDP_FI %stack.{{[0-9]+}}, 0 :: (load (s64) from %stack.
@@ -20,7 +24,7 @@
 
 ; WORDS-NOT: LDP_FI
 ; WORDS-NOT: STP_FI
-; WORDS:      STW_FI renamable $r{{[0-9]+}}, %stack.[[S:[0-9]+]], 0 :: (store (s32) into %stack.[[S]])
+; WORDS:      STW_FI renamable $r{{[0-9]+}}, %stack.[[S:[0-9]+]], 0, implicit $r{{[0-9]+}}_r{{[0-9]+}} :: (store (s32) into %stack.[[S]])
 ; WORDS-NEXT: STW_FI renamable $r{{[0-9]+}}, %stack.[[S]], 4{{.*}} :: (store (s32) into %stack.[[S]] + 4)
 ; WORDS:      $r{{[0-9]+}} = LDW_FI %stack.[[L:[0-9]+]], 0 :: (load (s32) from %stack.[[L]])
 ; WORDS-NEXT: $r{{[0-9]+}} = LDW_FI %stack.[[L]], 4, implicit-def $r{{[0-9]+}}_r{{[0-9]+}} :: (load (s32) from %stack.[[L]] + 4)
