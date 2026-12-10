@@ -600,11 +600,21 @@ def : Pat<(f32 (load (AddrFI i32:$fi, i32:$off))), (LDW_FI $fi, $off)>;
 def : Pat<(store (f32 GPR:$v), (AddrW i32:$b, i32:$n)), (ST_W_L GPR:$b, $n, GPR:$v)>;
 def : Pat<(store (f32 GPR:$v), (AddrFI i32:$fi, i32:$off)), (STW_FI GPR:$v, $fi, $off)>;
 
+// madd.f / msub.f round the product before the sum, as fmul and fadd do, and
+// take the 4 cycles of the two: one instruction less, no faster, and one # slot
+// instead of two. So only for size, and only where the product has no other use.
+def fmul_for_size : PatFrag<(ops node:$a, node:$b), (fmul node:$a, node:$b), [{
+  return N->hasOneUse() && MF->getFunction().hasOptSize();
+}]>;
 let Predicates = [HasFPRev1] in {
 def : Pat<(fadd GPR:$a, GPR:$b), (ADD_F_RRR GPR:$a, GPR:$b)>;
 def : Pat<(fsub GPR:$a, GPR:$b), (SUB_F_RRR GPR:$a, GPR:$b)>;
 def : Pat<(fmul GPR:$a, GPR:$b), (MUL_F_RRR GPR:$a, GPR:$b)>;
 def : Pat<(fdiv GPR:$a, GPR:$b), (DIV_F_RRR GPR:$a, GPR:$b)>;
+def : Pat<(fadd (f32 GPR:$acc), (fmul_for_size (f32 GPR:$a), (f32 GPR:$b))),
+          (MADD_F_RRR GPR:$acc, GPR:$a, GPR:$b)>;
+def : Pat<(fsub (f32 GPR:$acc), (fmul_for_size (f32 GPR:$a), (f32 GPR:$b))),
+          (MSUB_F_RRR GPR:$acc, GPR:$a, GPR:$b)>;
 def : Pat<(i32 (fp_to_sint (f32 GPR:$a))), (FTOI_TRUNC_RR GPR:$a)>;
 def : Pat<(i32 (fp_to_uint (f32 GPR:$a))), (FTOU_TRUNC_RR GPR:$a)>;
 def : Pat<(f32 (sint_to_fp (i32 GPR:$a))), (ITOF_RR GPR:$a)>;
