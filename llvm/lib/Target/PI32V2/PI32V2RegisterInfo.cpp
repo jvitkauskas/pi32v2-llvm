@@ -365,11 +365,13 @@ bool PI32V2RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
     MI.eraseFromParent();
     return true;
   }
-  // The pseudo's implicit operands go on the access that replaces it:
-  // PI32V2ExpandPairFrame gives a half's access the whole pair, and without
+  // A store pseudo's implicit operands go on the store that replaces it:
+  // PI32V2ExpandPairFrame gives a half's store the whole pair, and without
   // it machine copy propagation sees no reader of a half that only the
   // pair's implicit-def defines, deletes that def and leaves the half's
-  // store reading an undefined register.
+  // store reading an undefined register. Not for loads: the second half's
+  // implicit-def of the pair would make the first half's load look unread,
+  // and PI32V2SizeReduce, which runs after this, renames such a load.
   auto KeepImplicit = [&](MachineInstrBuilder B) {
     for (const MachineOperand &MO : MI.implicit_operands())
       if (MO.isReg() && MO.getReg() != PI32V2::SP)
@@ -396,11 +398,11 @@ bool PI32V2RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
             .addReg(Val, getKillRegState(Kill) | ValFlags)
             .setMemRefs(MI.memoperands()));
       else
-        KeepImplicit(BuildMI(MBB, II, DL, TII.get(F.RegOp))
+        BuildMI(MBB, II, DL, TII.get(F.RegOp))
             .addReg(Val, RegState::Define | ValFlags)
             .addReg(PI32V2::R7)
             .addImm(Offset)
-            .setMemRefs(MI.memoperands()));
+            .setMemRefs(MI.memoperands());
       MI.eraseFromParent();
       return true;
     }
@@ -411,10 +413,10 @@ bool PI32V2RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
             .addReg(Val, getKillRegState(Kill) | ValFlags)
             .setMemRefs(MI.memoperands()));
       else
-        KeepImplicit(BuildMI(MBB, II, DL, TII.get(F.SPOp))
+        BuildMI(MBB, II, DL, TII.get(F.SPOp))
             .addReg(Val, RegState::Define | ValFlags)
             .addImm(Offset)
-            .setMemRefs(MI.memoperands()));
+            .setMemRefs(MI.memoperands());
       MI.eraseFromParent();
       return true;
     }
@@ -432,11 +434,11 @@ bool PI32V2RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
           .addReg(Val, getKillRegState(Kill) | ValFlags)
           .setMemRefs(MI.memoperands()));
     else
-      KeepImplicit(BuildMI(MBB, II, DL, TII.get(F.RegOp))
+      BuildMI(MBB, II, DL, TII.get(F.RegOp))
           .addReg(Val, RegState::Define | ValFlags)
           .addReg(Tmp, getKillRegState(Tmp != Val) | ValFlags)
           .addImm(0)
-          .setMemRefs(MI.memoperands()));
+          .setMemRefs(MI.memoperands());
     MI.eraseFromParent();
     return true;
   }
