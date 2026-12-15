@@ -444,6 +444,26 @@ void PI32V2TargetLowering::ReplaceNodeResults(SDNode *N,
                                     : PI32V2ISD::SRA64;
     SDValue R = DAG.getNode(PO, DL, DAG.getVTList(MVT::i32, MVT::i32), Lo, Hi,
                             DAG.getConstant(C->getZExtValue(), DL, MVT::i32));
+    // A result that fits in 32 bits and is a factor of a 64-bit multiply:
+    // the low word extended, which the multiply sees as one (a 32x32->64
+    // multiply, not three); the pair node hides the extension from
+    // ComputeNumSignBits. (((x + 1LL) >> 1) * g, or a Q product shifted
+    // and multiplied again.)
+    SDValue S(N, 0);
+    if (any_of(N->users(), [](const SDNode *U) {
+          return U->getOpcode() == ISD::MUL;
+        })) {
+      if (DAG.ComputeNumSignBits(S) >= 33) {
+        Results.push_back(
+            DAG.getNode(ISD::SIGN_EXTEND, DL, MVT::i64, R.getValue(0)));
+        return;
+      }
+      if (DAG.computeKnownBits(S).countMinLeadingZeros() >= 32) {
+        Results.push_back(
+            DAG.getNode(ISD::ZERO_EXTEND, DL, MVT::i64, R.getValue(0)));
+        return;
+      }
+    }
     Results.push_back(DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i64, R.getValue(0),
                                   R.getValue(1)));
     return;
