@@ -66,7 +66,11 @@ jobs:
         run: python -m pip install ninja
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
+      # (not on macOS: its brew install hung there twice for pi32v2-23.1.7-4,
+      # and the macOS caches never held anything)
       - uses: hendrikmuhs/ccache-action@v1.2
+        if: runner.os != 'macOS'
+        timeout-minutes: 15
         with:
           key: pi32v2-${{ matrix.platform }}
           max-size: 2G
@@ -76,7 +80,7 @@ jobs:
         run: >
           python llvm-project/.github/pi32v2/package.py --src llvm-project --isa pi32v2-isa --build build --out out
           --name ${{ steps.name.outputs.name }}
-          --launcher ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }}
+          ${{ runner.os == 'Windows' && '--launcher sccache' || runner.os == 'Linux' && '--launcher ccache' || '' }}
           ${{ matrix.tests && '--tests' || '' }}
       - uses: actions/upload-artifact@v4
         with:
