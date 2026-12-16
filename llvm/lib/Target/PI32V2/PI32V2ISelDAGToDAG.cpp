@@ -31,6 +31,7 @@ public:
   }
 
   void Select(SDNode *N) override;
+  bool tryFPMinMax(SDNode *N);
   bool tryInsert(SDNode *N);
   bool tryMAdd(SDNode *N);
   SDValue makePair(SDValue Lo, SDValue Hi, const SDLoc &DL);
@@ -170,6 +171,29 @@ bool PI32V2DAGToDAGISel::selectAddr(SDValue Addr, SDValue &Base, SDValue &Off,
   }
   Base = Addr;
   Off = CurDAG->getTargetConstant(0, DL, MVT::i32);
+  return true;
+}
+
+// For x < K ? x : K (and the greater-than counterpart), a NaN x
+// selects K, just as fmin/fmax pick the numeric operand. On a zero tie
+// the select returns K, while fmin prefers -0 and fmax prefers +0.
+bool PI32V2DAGToDAGISel::tryFPMinMax(SDNode *N) {
+  if (!Subtarget->hasFPRev1() || N->getValueType(0) != MVT::f32)
+    return false;
+  SDValue X = N->getOperand(0), K = N->getOperand(1);
+  if (N->getOperand(2) != X || N->getOperand(3) != K)
+    return false;
+  unsigned Cond = N->getConstantOperandVal(4);
+  bool IsMax = Cond == (PI32V2::SelectFloat | ISD::SETOGT);
+  if (!IsMax && Cond != (PI32V2::SelectFloat | ISD::SETOLT))
+    return false;
+  auto *C = dyn_cast<ConstantFPSDNode>(K);
+  if (!C || !C->getValueAPF().isFinite())
+    return false;
+  if (C->isZero() && C->isNegative() == IsMax)
+    return false;
+  CurDAG->SelectNodeTo(N, IsMax ? PI32V2::FMAX_RRR : PI32V2::FMIN_RRR,
+                       MVT::f32, X, K);
   return true;
 }
 
@@ -446,6 +470,8 @@ void PI32V2DAGToDAGISel::Select(SDNode *N) {
     return;
   }
   if (N->getOpcode() == ISD::ADDE && tryMAdd(N))
+    return;
+  if (N->getOpcode() == PI32V2ISD::SELECT_CC && tryFPMinMax(N))
     return;
   if (N->getOpcode() == ISD::OR && tryInsert(N))
     return;
