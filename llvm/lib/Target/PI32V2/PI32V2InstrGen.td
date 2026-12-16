@@ -7411,6 +7411,8 @@ def MADD_U_PRR : PI32V2Inst32<(outs GPRPair:$r), (ins GPRPair:$r_in, GPR:$s, GPR
   let Inst{1} = 0;
   let Inst{0} = 0;
   let Constraints = "$r = $r_in";
+  let hasSideEffects = 0;
+  let Defs = [PSR];
 }
 def MADD_S_PRR : PI32V2Inst32<(outs GPRPair:$r), (ins GPRPair:$r_in, GPR:$s, GPR:$t), "${r} += ${s} * ${t} (s)"> {
   bits<3> r;
@@ -7449,6 +7451,8 @@ def MADD_S_PRR : PI32V2Inst32<(outs GPRPair:$r), (ins GPRPair:$r_in, GPR:$s, GPR
   let Inst{1} = 0;
   let Inst{0} = 0;
   let Constraints = "$r = $r_in";
+  let hasSideEffects = 0;
+  let Defs = [PSR];
 }
 def MSUB_U_PRR : PI32V2Inst32<(outs GPRPair:$r), (ins GPRPair:$r_in, GPR:$s, GPR:$t), "${r} -= ${s} * ${t} (u)"> {
   bits<3> r;
