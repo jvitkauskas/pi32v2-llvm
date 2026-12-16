@@ -81,10 +81,11 @@ define i32 @insert(i32 %a, i32 %b) {
   ret i32 %r
 }
 
+; Preserve bit 15 so replacing the entire top of the word is invalid.
 ; CHECK-LABEL: insert_or:
 ; CHECK:       r0 <= insert(r1, p:7, l:7)
 define i32 @insert_or(i32 %a, i32 %b) {
-  %a1 = and i32 %a, 127
+  %a1 = and i32 %a, 32895
   %m = and i32 %b, 127
   %s = shl i32 %m, 7
   %r = or i32 %a1, %s

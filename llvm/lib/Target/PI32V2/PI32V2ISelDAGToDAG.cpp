@@ -31,6 +31,7 @@ public:
   }
 
   void Select(SDNode *N) override;
+  bool tryFPMinMax(SDNode *N);
   bool tryInsert(SDNode *N);
   bool tryMAdd(SDNode *N);
   SDValue makePair(SDValue Lo, SDValue Hi, const SDLoc &DL);
@@ -173,6 +174,32 @@ bool PI32V2DAGToDAGISel::selectAddr(SDValue Addr, SDValue &Base, SDValue &Off,
   return true;
 }
 
+// For x < K ? x : K (and the greater-than counterpart), a NaN x
+// selects K, just as fmin/fmax pick the numeric operand. On a zero tie
+// the select returns K, while fmin prefers -0 and fmax prefers +0.
+bool PI32V2DAGToDAGISel::tryFPMinMax(SDNode *N) {
+  if (!Subtarget->hasFPRev1() || N->getValueType(0) != MVT::f32)
+    return false;
+  SDValue X = N->getOperand(0), K = N->getOperand(1);
+  if (N->getOperand(2) != X || N->getOperand(3) != K)
+    return false;
+  unsigned Cond = N->getConstantOperandVal(4);
+  // With nnan the DAG can use SETGT/SETLT. Zero ties still matter.
+  bool IsMax = Cond == (PI32V2::SelectFloat | ISD::SETOGT) ||
+               Cond == (PI32V2::SelectFloat | ISD::SETGT);
+  if (!IsMax && Cond != (PI32V2::SelectFloat | ISD::SETOLT) &&
+      Cond != (PI32V2::SelectFloat | ISD::SETLT))
+    return false;
+  auto *C = dyn_cast<ConstantFPSDNode>(K);
+  if (!C || !C->getValueAPF().isFinite())
+    return false;
+  if (C->isZero() && C->isNegative() == IsMax)
+    return false;
+  CurDAG->SelectNodeTo(N, IsMax ? PI32V2::FMAX_RRR : PI32V2::FMIN_RRR,
+                       MVT::f32, X, K);
+  return true;
+}
+
 // (a & ~M) | Y with M one run of bits and Y inside it: a field insert,
 // `a <= insert(s, p:position, l:length)`, 4 bytes where the mask, the shift
 // and the or take 6 or more. The value is the low l bits of s, so the shift of
@@ -188,9 +215,10 @@ bool PI32V2DAGToDAGISel::tryInsert(SDNode *N) {
     if (!M || !isShiftedMask_32(M))
       continue;
     unsigned P = llvm::countr_zero(M), L = llvm::popcount(M);
-    // a whole top part, from P to the end, is a zero extension and a shift
-    // and an or just as well; a one-bit field is an or and a mask
-    if (P + L >= 32 || L < 2 || !CurDAG->MaskedValueIsZero(Y, APInt(32, ~M)))
+    // Lengths 1..31 are encodable, including fields ending at bit 31.
+    // Leave constant bit sets and clears to the immediate forms.
+    if (L == 32 || (L == 1 && isa<ConstantSDNode>(Y)) ||
+        !CurDAG->MaskedValueIsZero(Y, APInt(32, ~M)))
       continue;
     // The field of Y at P: a shift left by P gives the value itself, an and
     // that keeps the field's bits is no change to it.
@@ -205,7 +233,15 @@ bool PI32V2DAGToDAGISel::tryInsert(SDNode *N) {
                isa<ConstantSDNode>(S.getOperand(1)) &&
                S.getConstantOperandVal(1) == P) {
       S = S.getOperand(0);
+      // If the masked base is needed elsewhere, let the next loop reuse
+      // it and fold the source mask into a narrower insert instead.
+      if (P + L == 32 && !X.hasOneUse() && S.getOpcode() == ISD::AND)
+        continue;
     } else {
+      // For single bits and top fields, only fold when we can eliminate
+      // the shift. Adding a right shift loses the size advantage.
+      if (L == 1 || P + L == 32)
+        continue;
       S = SDValue(CurDAG->getMachineNode(
                       PI32V2::LSR_RRI_L, DL, MVT::i32, S,
                       CurDAG->getTargetConstant(P, DL, MVT::i32)),
@@ -245,10 +281,11 @@ bool PI32V2DAGToDAGISel::tryInsert(SDNode *N) {
         continue;
     } else
       continue;
-    if (!M || !isShiftedMask_32(M) || P >= 32 || llvm::countr_zero(M) != P)
+    if (!M || !isShiftedMask_32(M) || P >= 32 ||
+        unsigned(llvm::countr_zero(M)) != P)
       continue;
     unsigned L = llvm::popcount(M);
-    if (P + L >= 32 || L < 2 || !CurDAG->MaskedValueIsZero(X, APInt(32, M)))
+    if (L == 32 || !CurDAG->MaskedValueIsZero(X, APInt(32, M)))
       continue;
     SDLoc DL(N);
     SDValue Ops[] = {X, B, CurDAG->getTargetConstant(P, DL, MVT::i32),
@@ -446,6 +483,8 @@ void PI32V2DAGToDAGISel::Select(SDNode *N) {
     return;
   }
   if (N->getOpcode() == ISD::ADDE && tryMAdd(N))
+    return;
+  if (N->getOpcode() == PI32V2ISD::SELECT_CC && tryFPMinMax(N))
     return;
   if (N->getOpcode() == ISD::OR && tryInsert(N))
     return;
