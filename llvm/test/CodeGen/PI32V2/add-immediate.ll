@@ -15,3 +15,38 @@ define i32 @short_add(i32 %a) {
   %r = add i32 %a, 7
   ret i32 %r
 }
+
+; Both immediate forms produce the carry used by the high word.
+; CHECK-LABEL: wide:
+; CHECK:       r0 = r0 + 0x800000
+; CHECK-NEXT:  r1 = r1 + {{r[0-9]+}} + c
+define i64 @wide(i64 %a) {
+  %r = add i64 %a, 8388608
+  ret i64 %r
+}
+
+; CHECK-LABEL: small:
+; CHECK:       r0 = r0 + 7
+; CHECK-NEXT:  r1 = r1 + {{r[0-9]+}} + c
+define i64 @small(i64 %a) {
+  %r = add i64 %a, 7
+  ret i64 %r
+}
+
+; CHECK-LABEL: negative:
+; CHECK:       r0 += -7
+; CHECK-NEXT:  r1 = r1 + {{r[0-9]+}} + c
+define i64 @negative(i64 %a) {
+  %r = add i64 %a, -7
+  ret i64 %r
+}
+
+; A constant outside both encodings must stay in a register.
+; CHECK-LABEL: large:
+; CHECK:       [[BIAS:r[0-9]+]] = 123456789
+; CHECK:       r0 = r0 + [[BIAS]]
+; CHECK-NEXT:  r1 = r1 + {{r[0-9]+}} + c
+define i64 @large(i64 %a) {
+  %r = add i64 %a, 123456789
+  ret i64 %r
+}
