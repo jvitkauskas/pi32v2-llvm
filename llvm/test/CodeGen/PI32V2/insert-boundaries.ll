@@ -61,3 +61,29 @@ define i32 @top_bit(i32 %a, i32 %b) {
   %r = or i32 %lo, %hi
   ret i32 %r
 }
+
+; Reuse the masked base held for the store. A 25-bit insert into the
+; original base would keep a second mask on the source.
+; CHECK-LABEL: shared_base:
+; CHECK:       [[BASE:r[0-9]+]] = r0 & 0x7F
+; CHECK-NOT:   & 0x7F
+; CHECK:       [[BASE]] <= insert(r1, p:7, l:7)
+define i32 @shared_base(i32 %a, i32 %b, ptr %p) {
+  %base = and i32 %a, 127
+  store i32 %base, ptr %p
+  %low = and i32 %b, 127
+  %field = shl i32 %low, 7
+  %r = or i32 %base, %field
+  ret i32 %r
+}
+
+; The shift proves the destination bit is zero without a base mask.
+; CHECK-LABEL: shifted_base:
+; CHECK:       r0 <= insert(r1, p:8, l:1)
+define i32 @shifted_base(i32 %a, i32 %b) {
+  %base = lshr i32 %a, 24
+  %bit = and i32 %b, 1
+  %field = shl i32 %bit, 8
+  %r = or i32 %base, %field
+  ret i32 %r
+}

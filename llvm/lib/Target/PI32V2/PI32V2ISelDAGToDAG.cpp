@@ -230,6 +230,10 @@ bool PI32V2DAGToDAGISel::tryInsert(SDNode *N) {
                isa<ConstantSDNode>(S.getOperand(1)) &&
                S.getConstantOperandVal(1) == P) {
       S = S.getOperand(0);
+      // If the masked base is needed elsewhere, let the next loop reuse
+      // it and fold the source mask into a narrower insert instead.
+      if (P + L == 32 && !X.hasOneUse() && S.getOpcode() == ISD::AND)
+        continue;
     } else {
       // For single bits and top fields, only fold when we can eliminate
       // the shift. Adding a right shift loses the size advantage.
