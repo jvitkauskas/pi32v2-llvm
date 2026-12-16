@@ -268,6 +268,8 @@ def : Pat<(PI32V2wrapper tconstpool:$a), (LI_U32 tconstpool:$a)>;
 // Arithmetic and logic.
 def : Pat<(add GPR:$a, GPR:$b), (ADD_RRR_L GPR:$a, GPR:$b)>;
 def : Pat<(add GPR:$a, simm14:$n), (ADD_S14_RRI GPR:$a, imm:$n)>;
+let AddedComplexity = -1 in
+def : Pat<(add GPR:$a, modimm:$n), (ADD_MODIMM_RRI GPR:$a, imm:$n)>;
 def : Pat<(sub GPR:$a, GPR:$b), (SUB_RRR_L GPR:$a, GPR:$b)>;
 def : Pat<(and GPR:$a, GPR:$b), (AND_RRR GPR:$a, GPR:$b)>;
 def : Pat<(and GPR:$a, modimm:$n), (AND_MODIMM_RRI GPR:$a, imm:$n)>;
