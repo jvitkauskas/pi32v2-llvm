@@ -212,9 +212,10 @@ bool PI32V2DAGToDAGISel::tryInsert(SDNode *N) {
     if (!M || !isShiftedMask_32(M))
       continue;
     unsigned P = llvm::countr_zero(M), L = llvm::popcount(M);
-    // a whole top part, from P to the end, is a zero extension and a shift
-    // and an or just as well; a one-bit field is an or and a mask
-    if (P + L >= 32 || L < 2 || !CurDAG->MaskedValueIsZero(Y, APInt(32, ~M)))
+    // Lengths 1..31 are encodable, including fields ending at bit 31.
+    // Leave constant bit sets and clears to the immediate forms.
+    if (L == 32 || (L == 1 && isa<ConstantSDNode>(Y)) ||
+        !CurDAG->MaskedValueIsZero(Y, APInt(32, ~M)))
       continue;
     // The field of Y at P: a shift left by P gives the value itself, an and
     // that keeps the field's bits is no change to it.
@@ -230,6 +231,10 @@ bool PI32V2DAGToDAGISel::tryInsert(SDNode *N) {
                S.getConstantOperandVal(1) == P) {
       S = S.getOperand(0);
     } else {
+      // For single bits and top fields, only fold when we can eliminate
+      // the shift. Adding a right shift loses the size advantage.
+      if (L == 1 || P + L == 32)
+        continue;
       S = SDValue(CurDAG->getMachineNode(
                       PI32V2::LSR_RRI_L, DL, MVT::i32, S,
                       CurDAG->getTargetConstant(P, DL, MVT::i32)),
@@ -269,10 +274,11 @@ bool PI32V2DAGToDAGISel::tryInsert(SDNode *N) {
         continue;
     } else
       continue;
-    if (!M || !isShiftedMask_32(M) || P >= 32 || llvm::countr_zero(M) != P)
+    if (!M || !isShiftedMask_32(M) || P >= 32 ||
+        unsigned(llvm::countr_zero(M)) != P)
       continue;
     unsigned L = llvm::popcount(M);
-    if (P + L >= 32 || L < 2 || !CurDAG->MaskedValueIsZero(X, APInt(32, M)))
+    if (L == 32 || !CurDAG->MaskedValueIsZero(X, APInt(32, M)))
       continue;
     SDLoc DL(N);
     SDValue Ops[] = {X, B, CurDAG->getTargetConstant(P, DL, MVT::i32),
