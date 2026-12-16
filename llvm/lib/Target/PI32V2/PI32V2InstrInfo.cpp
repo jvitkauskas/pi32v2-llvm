@@ -330,6 +330,14 @@ bool PI32V2InstrInfo::reverseBranchCondition(
   return false;
 }
 
+// A hoisted constant occupies a register across the loop. At minsize keep
+// the immediate at its use to avoid extra copies and spills, even if the
+// loop has to materialize it on each iteration.
+bool PI32V2InstrInfo::shouldHoist(const MachineInstr &MI,
+                                  const MachineLoop *FromLoop) const {
+  return !MI.isMoveImmediate() || !MI.getMF()->getFunction().hasMinSize();
+}
+
 // A 32-bit constant (li.u32, li.modimm) made again where it is used, not kept
 // in a register (and spilled in a loop), but only for speed: each copy is 6 or
 // 4 bytes, a reload 2.
