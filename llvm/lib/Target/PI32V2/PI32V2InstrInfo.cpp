@@ -641,9 +641,11 @@ void PI32V2InstrInfo::buildOutlinedFrame(
     End = BuildMI(MBB, MBB.end(), DebugLoc(), get(PI32V2::PseudoRET));
   }
   // What the sequence wrote is for the code after it, which this function
-  // can't see: live to the end.
+  // can't see: live to the end. A thunk's tail call defines its own
+  // results. Adding them as uses would require them on entry to the call.
   for (Register R : Defined)
-    if (R != PI32V2::RETS && !End->readsRegister(R, &RI))
+    if (R != PI32V2::RETS && !End->readsRegister(R, &RI) &&
+        !End->definesRegister(R, &RI))
       End->addOperand(MF, MachineOperand::CreateReg(R, /*isDef=*/false,
                                                     /*isImp=*/true));
 }
