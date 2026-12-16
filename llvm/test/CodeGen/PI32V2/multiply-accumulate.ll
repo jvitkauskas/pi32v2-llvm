@@ -1,5 +1,12 @@
 ; RUN: llc -mtriple=pi32v2 -mcpu=r3 -O2 -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=pi32v2 -mcpu=generic -O2 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=pi32v2 -mcpu=r3 -O2 -stop-after=finalize-isel < %s | FileCheck %s --check-prefix=MIR
+
+; The scheduler must see both forms as clobbering the carry flag.
+; MIR-LABEL: name: signed_acc
+; MIR: MADD_S_PRR {{.*}}implicit-def dead $psr
+; MIR-LABEL: name: unsigned_acc
+; MIR: MADD_U_PRR {{.*}}implicit-def dead $psr
 
 ; The accumulator is both input and output. Both halves of the product
 ; must feed the same carry chain, in either operand order.
@@ -61,7 +68,7 @@ define i32 @q15(i32 %x, i32 %y) {
 
 ; Keep an ordinary immediate add when there is no rounding bias.
 ; CHECK-LABEL: offset:
-; CHECK:       = {{r[0-9]+}} * {{r[0-9]+}} (s)
+; CHECK:       {{r[0-9]+_r[0-9]+}} = {{r[0-9]+}} * {{r[0-9]+}} (s)
 ; CHECK:       + c
 define i64 @offset(i32 %x, i32 %y) {
   %a = sext i32 %x to i64
@@ -71,11 +78,25 @@ define i64 @offset(i32 %x, i32 %y) {
   ret i64 %sum
 }
 
+; A power of two in the low word alone does not make a rounding bias.
+; CHECK-LABEL: high_word:
+; CHECK:       {{r[0-9]+_r[0-9]+}} = {{r[0-9]+}} * {{r[0-9]+}} (s)
+; CHECK:       + c
+define i64 @high_word(i32 %x, i32 %y) {
+  %a = sext i32 %x to i64
+  %b = sext i32 %y to i64
+  %p = mul i64 %a, %b
+  %sum = add i64 %p, 4294983680
+  ret i64 %sum
+}
+
 ; The original product must remain available to the store.
 ; CHECK-LABEL: shared:
-; CHECK:       = {{r[0-9]+}} * {{r[0-9]+}} (u)
+; CHECK-NOT:   += {{r[0-9]+}} *
+; CHECK:       {{r[0-9]+_r[0-9]+}} = {{r[0-9]+}} * {{r[0-9]+}} (u)
 ; CHECK-NOT:   += {{r[0-9]+}} *
 ; CHECK:       + c
+; CHECK-NOT:   += {{r[0-9]+}} *
 define i64 @shared(i64 %z, i32 %x, i32 %y, ptr %out) {
   %a = zext i32 %x to i64
   %b = zext i32 %y to i64
@@ -87,8 +108,11 @@ define i64 @shared(i64 %z, i32 %x, i32 %y, ptr %out) {
 
 ; The outgoing carry contributes to the upper 64 bits.
 ; CHECK-LABEL: longer_chain:
-; CHECK:       = {{r[0-9]+}} * {{r[0-9]+}} (u)
+; CHECK-NOT:   += {{r[0-9]+}} *
+; CHECK:       {{r[0-9]+_r[0-9]+}} = {{r[0-9]+}} * {{r[0-9]+}} (u)
+; CHECK-NOT:   += {{r[0-9]+}} *
 ; CHECK:       + c
+; CHECK-NOT:   += {{r[0-9]+}} *
 define i128 @longer_chain(i128 %z, i32 %x, i32 %y) {
   %a = zext i32 %x to i128
   %b = zext i32 %y to i128
