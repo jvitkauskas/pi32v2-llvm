@@ -229,10 +229,12 @@ bool PI32V2FrameLowering::restoreCalleeSavedRegisters(
       if (I.getReg() != PI32V2::RETS)
         B.addReg(I.getReg(), RegState::ImplicitDefine);
     // Every register the return uses, the result registers included (they
-    // are its explicit variadic operands), stays used by the pop.
+    // are its explicit variadic operands), stays used by the pop; an undefined
+    // one (a result half the function leaves undef) stays undefined.
     for (const MachineOperand &MO : MI->operands())
       if (MO.isReg() && MO.isUse())
-        B.addReg(MO.getReg(), RegState::Implicit);
+        B.addReg(MO.getReg(),
+                 RegState::Implicit | getUndefRegState(MO.isUndef()));
     MBB.erase(MI);
     return true;
   }
