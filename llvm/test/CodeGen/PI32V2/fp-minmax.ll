@@ -1,6 +1,7 @@
 ; RUN: llc -mtriple=pi32v2 -mcpu=r3 -O2 -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=pi32v2 -mcpu=r3 -O2 -stop-after=finalize-isel < %s | FileCheck %s --check-prefix=MIR
 ; RUN: llc -mtriple=pi32v2 -mcpu=generic -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefix=SOFT
+; RUN: llc -mtriple=pi32v2 -mcpu=r3 -mattr=-fprev1 -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefix=SOFT
 
 ; SOFT-NOT: fmin(
 ; SOFT-NOT: fmax(
@@ -81,5 +82,27 @@ define float @two_variables(float %x, float %y) {
 define float @unordered(float %x) {
   %c = fcmp ugt float %x, 1.0
   %r = select i1 %c, float %x, float 1.0
+  ret float %r
+}
+
+; nnan may turn ordered comparisons into SETGT and SETLT.
+; CHECK-LABEL: clip_nnan:
+; CHECK:       = fmax(
+; CHECK:       = fmin(
+define float @clip_nnan(float %x) {
+  %gt = fcmp nnan ogt float %x, -1.5
+  %lo = select i1 %gt, float %x, float -1.5
+  %lt = fcmp nnan olt float %lo, 1.5
+  %hi = select i1 %lt, float %lo, float 1.5
+  ret float %hi
+}
+
+; nnan alone does not permit changing a zero's sign.
+; CHECK-LABEL: min_plus_zero_nnan:
+; CHECK-NOT:   fmin(
+; CHECK:       rts
+define float @min_plus_zero_nnan(float %x) {
+  %c = fcmp nnan olt float %x, 0.0
+  %r = select i1 %c, float %x, float 0.0
   ret float %r
 }

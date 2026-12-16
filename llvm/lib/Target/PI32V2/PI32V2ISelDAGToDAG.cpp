@@ -184,8 +184,11 @@ bool PI32V2DAGToDAGISel::tryFPMinMax(SDNode *N) {
   if (N->getOperand(2) != X || N->getOperand(3) != K)
     return false;
   unsigned Cond = N->getConstantOperandVal(4);
-  bool IsMax = Cond == (PI32V2::SelectFloat | ISD::SETOGT);
-  if (!IsMax && Cond != (PI32V2::SelectFloat | ISD::SETOLT))
+  // With nnan the DAG can use SETGT/SETLT. Zero ties still matter.
+  bool IsMax = Cond == (PI32V2::SelectFloat | ISD::SETOGT) ||
+               Cond == (PI32V2::SelectFloat | ISD::SETGT);
+  if (!IsMax && Cond != (PI32V2::SelectFloat | ISD::SETOLT) &&
+      Cond != (PI32V2::SelectFloat | ISD::SETLT))
     return false;
   auto *C = dyn_cast<ConstantFPSDNode>(K);
   if (!C || !C->getValueAPF().isFinite())
