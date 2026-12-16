@@ -268,6 +268,8 @@ def : Pat<(PI32V2wrapper tconstpool:$a), (LI_U32 tconstpool:$a)>;
 // Arithmetic and logic.
 def : Pat<(add GPR:$a, GPR:$b), (ADD_RRR_L GPR:$a, GPR:$b)>;
 def : Pat<(add GPR:$a, simm14:$n), (ADD_S14_RRI GPR:$a, imm:$n)>;
+let AddedComplexity = -1 in
+def : Pat<(add GPR:$a, modimm:$n), (ADD_MODIMM_RRI GPR:$a, imm:$n)>;
 def : Pat<(sub GPR:$a, GPR:$b), (SUB_RRR_L GPR:$a, GPR:$b)>;
 def : Pat<(and GPR:$a, GPR:$b), (AND_RRR GPR:$a, GPR:$b)>;
 def : Pat<(and GPR:$a, modimm:$n), (AND_MODIMM_RRI GPR:$a, imm:$n)>;
@@ -363,6 +365,9 @@ def : Pat<(shlsra:$n GPR:$x, shamt, shamt),
 // The carry chain of a 64-bit add or subtract: psr's C, which every add and
 // subtract writes (C = no borrow for a subtract, subc subtracts !C).
 def : Pat<(addc i32:$a, i32:$b), (ADD_RRR_L GPR:$a, GPR:$b)>;
+def : Pat<(addc GPR:$a, simm14:$n), (ADD_S14_RRI GPR:$a, imm:$n)>;
+let AddedComplexity = -1 in
+def : Pat<(addc GPR:$a, modimm:$n), (ADD_MODIMM_RRI GPR:$a, imm:$n)>;
 def : Pat<(adde i32:$a, i32:$b), (ADDC_RRR GPR:$a, GPR:$b)>;
 def : Pat<(subc i32:$a, i32:$b), (SUB_RRR_L GPR:$a, GPR:$b)>;
 def : Pat<(sube i32:$a, i32:$b), (SUBC_RRR GPR:$a, GPR:$b)>;

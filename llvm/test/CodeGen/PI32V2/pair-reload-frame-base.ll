@@ -4,6 +4,8 @@
 ; the second must not define the whole pair: size reduction then took the first
 ; half's load for a value nobody reads and renamed it to a low register, whose
 ; load is shorter, and the pair's low half kept its old value.
+; Keep the first two addends outside the immediate encodings so their
+; registers maintain the pressure that forces the pair reload.
 
 ; CHECK-LABEL: f:
 ; CHECK:      r10 = [r7+[[#OFF:]]]
@@ -19,12 +21,12 @@ entry:
   call void @sink(ptr noundef nonnull %vla, i32 noundef %n) #2
   %arrayidx2 = getelementptr inbounds nuw i8, ptr %p, i32 8
   %0 = load i64, ptr %arrayidx2, align 4
-  %add3 = add i64 %0, 59
+  %add3 = add i64 %0, 12345
   %arrayidx4 = getelementptr inbounds nuw i8, ptr %p, i32 16
   %1 = load i64, ptr %arrayidx4, align 4
   %arrayidx6 = getelementptr inbounds nuw i8, ptr %p, i32 24
   %2 = load i64, ptr %arrayidx6, align 4
-  %add7 = add i64 %2, 77
+  %add7 = add i64 %2, 12347
   %call = call i64 @g(i64 noundef %add7, i32 noundef %k) #2
   %call10 = call i64 @g(i64 noundef %add3, i32 noundef %k) #2
   %add5 = shl i64 %1, 1

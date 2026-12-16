@@ -32,6 +32,8 @@ public:
 
   void Select(SDNode *N) override;
   bool tryInsert(SDNode *N);
+  bool tryMAdd(SDNode *N);
+  SDValue makePair(SDValue Lo, SDValue Hi, const SDLoc &DL);
 
   // A stack slot, plus a constant.
   bool selectAddrFI(SDValue Addr, SDValue &Base, SDValue &Off);
@@ -258,6 +260,67 @@ bool PI32V2DAGToDAGISel::tryInsert(SDNode *N) {
   return false;
 }
 
+SDValue PI32V2DAGToDAGISel::makePair(SDValue Lo, SDValue Hi, const SDLoc &DL) {
+  SDValue Ops[] = {
+      CurDAG->getTargetConstant(PI32V2::GPRPairRegClassID, DL, MVT::i32), Lo,
+      CurDAG->getTargetConstant(PI32V2::sub_lo, DL, MVT::i32), Hi,
+      CurDAG->getTargetConstant(PI32V2::sub_hi, DL, MVT::i32)};
+  return SDValue(
+      CurDAG->getMachineNode(TargetOpcode::REG_SEQUENCE, DL, MVT::i64, Ops), 0);
+}
+
+// A full product added to a register pair, after i64 legalization. The low
+// add must supply the carry to this high add, which must end the carry chain.
+bool PI32V2DAGToDAGISel::tryMAdd(SDNode *N) {
+  if (N->getValueType(0) != MVT::i32 || !SDValue(N, 1).use_empty())
+    return false;
+  SDValue Carry = N->getOperand(2);
+  if (Carry.getOpcode() != ISD::ADDC || !Carry.hasOneUse())
+    return false;
+  SDValue Low(Carry.getNode(), 0);
+  if (Low.use_empty())
+    return false;
+
+  for (unsigned I = 0; I < 2; ++I) {
+    SDValue Product = Low.getOperand(I);
+    if ((Product.getOpcode() != ISD::SMUL_LOHI &&
+         Product.getOpcode() != ISD::UMUL_LOHI) ||
+        Product.getResNo() != 0 || !Product.hasOneUse() ||
+        !Product.getValue(1).hasOneUse())
+      continue;
+    unsigned J = N->getOperand(0) == Product.getValue(1) ? 0 : 1;
+    if (N->getOperand(J) != Product.getValue(1))
+      continue;
+
+    // Avoid materializing an accumulator for an immediate add, except
+    // for the power-of-two biases used in fixed-point rounding.
+    SDValue Lo = Low.getOperand(1 - I), Hi = N->getOperand(1 - J);
+    if (isa<ConstantSDNode>(Lo) || isa<ConstantSDNode>(Hi)) {
+      auto *Bias = dyn_cast<ConstantSDNode>(Lo);
+      if (!Bias || !isNullConstant(Hi) || !isPowerOf2_32(Bias->getZExtValue()))
+        continue;
+    }
+    // Replacing Low must not make the accumulator depend on the result.
+    if (Hi == Low || Low.getNode()->isPredecessorOf(Hi.getNode()))
+      continue;
+
+    SDLoc DL(N);
+    unsigned Opc = Product.getOpcode() == ISD::SMUL_LOHI ? PI32V2::MADD_S_PRR
+                                                         : PI32V2::MADD_U_PRR;
+    SDValue Pair(CurDAG->getMachineNode(Opc, DL, MVT::i64, makePair(Lo, Hi, DL),
+                                        Product.getOperand(0),
+                                        Product.getOperand(1)),
+                 0);
+    ReplaceUses(Low, CurDAG->getTargetExtractSubreg(PI32V2::sub_lo, DL,
+                                                    MVT::i32, Pair));
+    ReplaceUses(SDValue(N, 0), CurDAG->getTargetExtractSubreg(
+                                   PI32V2::sub_hi, DL, MVT::i32, Pair));
+    CurDAG->RemoveDeadNode(N);
+    return true;
+  }
+  return false;
+}
+
 void PI32V2DAGToDAGISel::Select(SDNode *N) {
   if (N->isMachineOpcode()) {
     N->setNodeId(-1);
@@ -329,15 +392,7 @@ void PI32V2DAGToDAGISel::Select(SDNode *N) {
       N->getOpcode() == PI32V2ISD::SRA64) {
     // the dividend as a register pair, the quotient a pair
     SDLoc DL(N);
-    SDValue Ops[] = {
-        CurDAG->getTargetConstant(PI32V2::GPRPairRegClassID, DL, MVT::i32),
-        N->getOperand(0),
-        CurDAG->getTargetConstant(PI32V2::sub_lo, DL, MVT::i32),
-        N->getOperand(1),
-        CurDAG->getTargetConstant(PI32V2::sub_hi, DL, MVT::i32)};
-    SDValue X(CurDAG->getMachineNode(TargetOpcode::REG_SEQUENCE, DL, MVT::i64,
-                                     Ops),
-              0);
+    SDValue X = makePair(N->getOperand(0), N->getOperand(1), DL);
     unsigned Opc;
     switch (N->getOpcode()) {
     case PI32V2ISD::UDIV64: Opc = PI32V2::DIV_U_PPR; break;
@@ -390,6 +445,8 @@ void PI32V2DAGToDAGISel::Select(SDNode *N) {
     CurDAG->RemoveDeadNode(N);
     return;
   }
+  if (N->getOpcode() == ISD::ADDE && tryMAdd(N))
+    return;
   if (N->getOpcode() == ISD::OR && tryInsert(N))
     return;
   SelectCode(N);

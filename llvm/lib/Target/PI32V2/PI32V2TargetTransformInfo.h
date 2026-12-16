@@ -125,6 +125,14 @@ public:
                : InstructionCost::getInvalid();
   }
 
+  // Constant hoisting may share a base only when the offset is a single
+  // add. Otherwise it can introduce a second large constant and a register
+  // add in place of a single immediate move.
+  bool isLegalAddImmediate(int64_t V) const override {
+    return isInt<14>(V) ||
+           (isInt<32>(V) && PI32V2::modImmRawFor(uint32_t(V)).has_value());
+  }
+
   InstructionCost getIntImmCost(const APInt &Imm, Type *Ty,
                                 TTI::TargetCostKind CostKind) const override {
     unsigned Bits = Ty->getPrimitiveSizeInBits();
@@ -154,7 +162,7 @@ public:
     case Instruction::Sub:
       // an offset past what the add takes, often an address (0x50000 +
       // p * 64 + k): neighbours become the same base plus k
-      if (isInt<14>(V) || PI32V2::modImmRawFor(uint32_t(V)).has_value())
+      if (isLegalAddImmediate(V))
         return TTI::TCC_Free;
       return getIntImmCost(Imm, Ty, CostKind);
     default:

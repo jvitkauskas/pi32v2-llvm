@@ -116,6 +116,7 @@ bool PI32V2AnchorBase::describe(MachineInstr &MI, Access &A, bool Fold) const {
   A.Via = nullptr;
   MachineInstr *Def = MRI->getUniqueVRegDef(A.Base);
   if (Fold && Def && Def->getOpcode() == PI32V2::ADD_S14_RRI &&
+      Def->registerDefIsDead(PI32V2::PSR, MRI->getTargetRegisterInfo()) &&
       Def->getParent() == MI.getParent() &&
       Def->getOperand(1).getReg().isVirtual() && Def->getOperand(2).isImm() &&
       MRI->hasOneNonDBGUse(A.Base)) {
@@ -344,6 +345,9 @@ bool PI32V2AnchorBase::shareAcrossBlocks(MachineFunction &MF) {
       } else {
         continue;
       }
+      // A shared address cannot replace a live carry at the original add.
+      if (!MI.registerDefIsDead(PI32V2::PSR, MRI->getTargetRegisterInfo()))
+        continue;
       Register T = MI.getOperand(0).getReg();
       bool Ok = !MRI->use_nodbg_empty(T) && T != Base;
       for (MachineOperand &Op : MRI->use_nodbg_operands(T)) {
