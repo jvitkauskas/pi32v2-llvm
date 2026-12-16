@@ -304,6 +304,17 @@ def : Pat<(smax GPR:$a, GPR:$b), (SMAX_RRR GPR:$a, GPR:$b)>;
 def : Pat<(smin GPR:$a, GPR:$b), (SMIN_RRR GPR:$a, GPR:$b)>;
 def : Pat<(umax GPR:$a, GPR:$b), (UMAX_RRR GPR:$a, GPR:$b)>;
 def : Pat<(umin GPR:$a, GPR:$b), (UMIN_RRR GPR:$a, GPR:$b)>;
+
+// sat16 clips a full word and extends the result back to a word. The
+// unsigned form treats a negative signed input as larger than 65535.
+def : Pat<(umin GPR:$a, 65535), (SAT16_U_RR GPR:$a)>;
+let HasOneUse = 1 in {
+def sat16_lo : PatFrag<(ops node:$x), (smax node:$x, -32768)>;
+def sat16_hi : PatFrag<(ops node:$x), (smin node:$x, 32767)>;
+}
+def : Pat<(smin (sat16_lo GPR:$a), 32767), (SAT16_S_RR GPR:$a)>;
+def : Pat<(smax (sat16_hi GPR:$a), -32768), (SAT16_S_RR GPR:$a)>;
+
 // the leading bits equal to bit 31 (__builtin_pi32v2_cls)
 def : Pat<(ctlz (xor GPR:$a, (sra GPR:$a, (i32 31)))), (CLS_RR GPR:$a)>;
 def : Pat<(rotr GPR:$a, GPR:$n), (ROR_RRR GPR:$a, GPR:$n)>;

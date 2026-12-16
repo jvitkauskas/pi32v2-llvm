@@ -17896,6 +17896,8 @@ def FMIN_RRR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s, GPR:$t), "${r} = fmin(${
   let Inst{2} = 1;
   let Inst{1} = 0;
   let Inst{0} = 1;
+  let hasSideEffects = 0;
+  let Defs = [PSR];
 }
 def FMAX_RRR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s, GPR:$t), "${r} = fmax(${s}, ${t})"> {
   bits<4> r;
@@ -17933,6 +17935,8 @@ def FMAX_RRR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s, GPR:$t), "${r} = fmax(${
   let Inst{2} = 1;
   let Inst{1} = 1;
   let Inst{0} = 0;
+  let hasSideEffects = 0;
+  let Defs = [PSR];
 }
 def MADD_F_RRR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$r_in, GPR:$s, GPR:$t), "${r} += ${s} * ${t} (f)"> {
   bits<4> r;
@@ -18339,6 +18343,8 @@ def SAT16_U_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = sat16(${s}) (
   let Inst{2} = 0;
   let Inst{1} = 0;
   let Inst{0} = 0;
+  let hasSideEffects = 0;
+  let Defs = [PSR];
 }
 def SAT16_S_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = sat16(${s}) (s)"> {
   bits<4> r;
@@ -18373,6 +18379,8 @@ def SAT16_S_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = sat16(${s}) (
   let Inst{2} = 0;
   let Inst{1} = 0;
   let Inst{0} = 1;
+  let hasSideEffects = 0;
+  let Defs = [PSR];
 }
 def XCHG_RRR_SAT : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s, GPR:$t), "${r} = ${s} >< ${t} (sat)"> {
   bits<4> r;
