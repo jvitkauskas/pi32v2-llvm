@@ -314,20 +314,28 @@ bool PI32V2RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   }
 
   struct SPForm {
-    unsigned Pseudo, SPOp, RegOp;
+    unsigned Pseudo, SPOp, RegOp, IdxOp;
     int Scale;
     int64_t Max;
     bool Store;
   };
   static const SPForm Forms[] = {
-      {PI32V2::LDW_FI, PI32V2::LD_W_SP_L, PI32V2::LD_W_L, 4, 4092, false},
-      {PI32V2::LDBU_FI, PI32V2::LD_BU_SP_L, PI32V2::LD_BU_L, 1, 4095, false},
-      {PI32V2::LDBS_FI, PI32V2::LD_BS_SP_L, PI32V2::LD_BS_L, 1, 4095, false},
-      {PI32V2::LDHU_FI, PI32V2::LD_HU_SP_L, PI32V2::LD_HU_L, 2, 4094, false},
-      {PI32V2::LDHS_FI, PI32V2::LD_HS_SP_L, PI32V2::LD_HS_L, 2, 4094, false},
-      {PI32V2::STW_FI, PI32V2::ST_W_SP_L, PI32V2::ST_W_L, 4, 4092, true},
-      {PI32V2::STB_FI, PI32V2::ST_B_SP_L, PI32V2::ST_B_L, 1, 4095, true},
-      {PI32V2::STH_FI, PI32V2::ST_H_SP_L, PI32V2::ST_H_L, 2, 4094, true},
+      {PI32V2::LDW_FI, PI32V2::LD_W_SP_L, PI32V2::LD_W_L, PI32V2::LD_W_IDX,
+       4, 4092, false},
+      {PI32V2::LDBU_FI, PI32V2::LD_BU_SP_L, PI32V2::LD_BU_L, PI32V2::LD_BU_IDX,
+       1, 4095, false},
+      {PI32V2::LDBS_FI, PI32V2::LD_BS_SP_L, PI32V2::LD_BS_L, PI32V2::LD_BS_IDX,
+       1, 4095, false},
+      {PI32V2::LDHU_FI, PI32V2::LD_HU_SP_L, PI32V2::LD_HU_L, PI32V2::LD_HU_IDX,
+       2, 4094, false},
+      {PI32V2::LDHS_FI, PI32V2::LD_HS_SP_L, PI32V2::LD_HS_L, PI32V2::LD_HS_IDX,
+       2, 4094, false},
+      {PI32V2::STW_FI, PI32V2::ST_W_SP_L, PI32V2::ST_W_L, PI32V2::ST_W_IDX,
+       4, 4092, true},
+      {PI32V2::STB_FI, PI32V2::ST_B_SP_L, PI32V2::ST_B_L, PI32V2::ST_B_IDX,
+       1, 4095, true},
+      {PI32V2::STH_FI, PI32V2::ST_H_SP_L, PI32V2::ST_H_L, PI32V2::ST_H_IDX,
+       2, 4094, true},
   };
 
   // The address of the slot in a register: r = sp + n, or the frame base.
@@ -420,9 +428,36 @@ bool PI32V2RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
       MI.eraseFromParent();
       return true;
     }
-    // A load computes the address in its own destination; a store needs a
-    // free register (the emergency slot of processFunctionBeforeFrameFinalized
-    // makes sure there is one).
+    // Frame accesses can land between the halves of an add or subtract.
+    // Outside the direct range Address can clobber PSR, so use an indexed
+    // access when flags may be live. Loads can reuse their destination for
+    // the index. Stores must keep the value intact.
+    if (MBB.computeRegisterLiveness(this, PI32V2::PSR, II) !=
+        MachineBasicBlock::LQR_Dead) {
+      Register Base = PI32V2::R7;
+      auto Start = II;
+      if (!FP) {
+        Base = RS->scavengeRegisterBackwards(PI32V2::GPRRegClass, II, false, 0);
+        // Include this def in the next search so it cannot reuse Base.
+        Start = BuildMI(MBB, II, DL, TII.get(PI32V2::MOV_R_SR), Base)
+                    .addReg(PI32V2::SP)->getIterator();
+      }
+      Register Index = F.Store ? RS->scavengeRegisterBackwards(
+                                     PI32V2::GPRRegClass, Start, false, 0)
+                               : Val;
+      unsigned LoadImm = isInt<16>(Offset) ? PI32V2::LI_S16 : PI32V2::LI_U32;
+      BuildMI(MBB, II, DL, TII.get(LoadImm), Index).addImm(Offset);
+      auto Access = BuildMI(MBB, II, DL, TII.get(F.IdxOp));
+      if (!F.Store)
+        Access.addReg(Val, RegState::Define);
+      Access.addReg(Base, getKillRegState(!FP))
+          .addReg(Index, RegState::Kill)
+          .setMemRefs(MI.memoperands());
+      if (F.Store)
+        KeepImplicit(Access.addReg(Val, getKillRegState(Kill) | ValFlags));
+      MI.eraseFromParent();
+      return true;
+    }
     Register Tmp = F.Store ? RS->scavengeRegisterBackwards(PI32V2::GPRRegClass,
                                                            II, false, 0)
                            : Val;

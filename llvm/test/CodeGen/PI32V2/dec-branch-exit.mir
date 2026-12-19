@@ -1,0 +1,106 @@
+# RUN: llc -mtriple=pi32v2 -mcpu=r3 -start-after=block-placement -stop-before=pi32v2-packetize -verify-machineinstrs %s -o - | FileCheck %s
+
+# Both successors have already been laid out. Keep the explicit exit jump.
+# CHECK-LABEL: name: explicit_exit
+# CHECK:      $r0 = PseudoDBNZ $r0, %bb.2
+# CHECK-NEXT: GOTO_S %bb.1
+---
+name: explicit_exit
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r0
+    GOTO_S %bb.2
+
+  bb.1:
+    PseudoRET implicit $rets
+
+  bb.2:
+    liveins: $r0
+    $r0 = ADD_S14_RRI $r0, -1, implicit-def dead $psr
+    BNE_RI $r0, 0, %bb.2
+    GOTO_S %bb.1
+...
+---
+name: counter_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r0
+    GOTO_S %bb.2
+
+  bb.1:
+    liveins: $r1
+    PseudoRET implicit $rets, implicit $r1
+
+  bb.2:
+    liveins: $r0
+    ; CHECK-LABEL: name: counter_read
+    ; CHECK-NOT: PseudoDBNZ
+    ; CHECK: BNE_RI
+    $r0 = ADD_S14_RRI $r0, -1, implicit-def dead $psr
+    $r1 = ADD_S14_RRI $r0, 7, implicit-def dead $psr
+    BNE_RI $r0, 0, %bb.2
+    GOTO_S %bb.1
+...
+
+# The decrement sets carry for the high word beyond a jump-only exit.
+# CHECK-LABEL: name: carry_through_jump
+# CHECK:      ADDC_RRR {{.*}}implicit $psr
+# CHECK:      $r0 = ADD_S14_RRI $r0, -1, implicit-def $psr
+# CHECK-NEXT: BNE_RI $r0, 0, %bb.3
+# CHECK-NEXT: GOTO_S %bb.1
+---
+name: carry_through_jump
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r0, $r1
+    GOTO_S %bb.3
+
+  bb.1:
+    liveins: $r1, $psr
+    GOTO_S %bb.2
+
+  bb.2:
+    liveins: $r1, $psr
+    $r0 = ADDC_RRR $r1, $r1, implicit-def dead $psr, implicit $psr
+    PseudoRET implicit $rets, implicit $r0
+
+  bb.3:
+    liveins: $r0, $r1
+    $r0 = ADD_S14_RRI $r0, -1, implicit-def $psr
+    BNE_RI $r0, 0, %bb.3
+    GOTO_S %bb.1
+...
+
+# A fallthrough can also carry PSR through a second conditional branch.
+# CHECK-LABEL: name: carry_through_fallthrough
+# CHECK:      $r0 = ADD_S14_RRI $r0, -1, implicit-def $psr
+# CHECK-NEXT: BNE_RI $r0, 0, %bb.1
+# CHECK:      ADDC_RRR {{.*}}implicit $psr
+---
+name: carry_through_fallthrough
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r0, $r1
+
+  bb.1:
+    liveins: $r0, $r1
+    $r0 = ADD_S14_RRI $r0, -1, implicit-def $psr
+    BNE_RI $r0, 0, %bb.1
+
+  bb.2:
+    liveins: $r1, $psr
+    BNE_RI $r1, 1, %bb.4
+
+  bb.3:
+    liveins: $r1, $psr
+    $r0 = ADDC_RRR $r1, $r1, implicit-def dead $psr, implicit $psr
+    PseudoRET implicit $rets, implicit $r0
+
+  bb.4:
+    $r0 = LI_S16 12
+    PseudoRET implicit $rets, implicit $r0
+...

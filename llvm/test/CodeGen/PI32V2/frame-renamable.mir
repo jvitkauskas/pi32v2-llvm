@@ -17,8 +17,8 @@ body: |
     ; CHECK: $r10 = ADD_R_SP_I_L
     renamable $r8 = LDW_FI %stack.0, 0
     STW_FI killed renamable $r8, %stack.0, 0
-    renamable $r9 = ADDR_FI %stack.0, 0
-    $r10 = ADDR_FI %stack.0, 0
+    renamable $r9 = ADDR_FI %stack.0, 0, implicit-def dead $psr
+    $r10 = ADDR_FI %stack.0, 0, implicit-def dead $psr
     PseudoRET implicit $rets
 ...
 ---

@@ -45,6 +45,12 @@ public:
   bool getPreIndexedAddressParts(SDNode *N, SDValue &Base, SDValue &Offset,
                                  ISD::MemIndexedMode &AM,
                                  SelectionDAG &DAG) const override;
+  // SelectionDAGBuilder can mark an ordered select as nsz even when
+  // its zero tie must return the second operand. Keep the select intact
+  // for tryFPMinMax to check the sign. Explicit intrinsics are independent.
+  bool isProfitableToCombineMinNumMaxNum(EVT VT) const override {
+    return false;
+  }
   // clz is one instruction, defined for 0 (32): no test around it.
   bool isCheapToSpeculateCtlz(Type *Ty) const override { return true; }
   bool isCheapToSpeculateCttz(Type *Ty) const override { return true; }

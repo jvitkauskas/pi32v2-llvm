@@ -31,9 +31,10 @@ public:
   }
 
   void Select(SDNode *N) override;
+  bool tryFloor(SDNode *N);
   bool tryFPMinMax(SDNode *N);
   bool tryInsert(SDNode *N);
-  bool tryMAdd(SDNode *N);
+  bool tryMulAcc(SDNode *N);
   SDValue makePair(SDValue Lo, SDValue Hi, const SDLoc &DL);
 
   // A stack slot, plus a constant.
@@ -174,26 +175,79 @@ bool PI32V2DAGToDAGISel::selectAddr(SDValue Addr, SDValue &Base, SDValue &Off,
   return true;
 }
 
+// For i = (int)x and f = (float)i, recognize i - (x < f) and
+// x < f ? f - 1 : f. A defined conversion implies x is in range, and
+// every binary32 value with a fractional part rounds to an exactly
+// representable integer. Keep the integer round trip for -0 -> +0.
+bool PI32V2DAGToDAGISel::tryFloor(SDNode *N) {
+  if (!Subtarget->hasFPRev1())
+    return false;
+  bool Int = N->getOpcode() == ISD::SUB;
+  SDValue Sel = Int ? N->getOperand(1) : SDValue(N, 0);
+  if (Sel.getOpcode() != PI32V2ISD::SELECT_CC)
+    return false;
+  unsigned Cond = Sel.getConstantOperandVal(4);
+  if (Cond != (PI32V2::SelectFloat | ISD::SETOLT) &&
+      Cond != (PI32V2::SelectFloat | ISD::SETLT))
+    return false;
+  SDValue X = Sel.getOperand(0), F = Sel.getOperand(1);
+  if (X.getValueType() != MVT::f32)
+    return false;
+  auto IsCast = [X](SDValue V) {
+    return V.getOpcode() == ISD::FP_TO_SINT && V.getValueType() == MVT::i32 &&
+           V.getOperand(0) == X;
+  };
+  // The combiner may already have turned the round trip into ftrunc.
+  bool Trunc = F.getOpcode() == ISD::FTRUNC && F.getOperand(0) == X;
+  if (!Trunc && (F.getOpcode() != ISD::SINT_TO_FP || !IsCast(F.getOperand(0))))
+    return false;
+  SDValue T = Sel.getOperand(2), E = Sel.getOperand(3);
+  if (Int) {
+    if (!IsCast(N->getOperand(0)) || !isOneConstant(T) || !isNullConstant(E))
+      return false;
+  } else {
+    if (E != F || T.getOpcode() != ISD::FADD || T.getOperand(0) != F ||
+        !isa<ConstantFPSDNode>(T.getOperand(1)) ||
+        !cast<ConstantFPSDNode>(T.getOperand(1))->isExactlyValue(-1.0))
+      return false;
+  }
+  if (Int)
+    CurDAG->SelectNodeTo(N, PI32V2::FTOI_FLOOR_RR, MVT::i32, X);
+  else if (Trunc)
+    CurDAG->SelectNodeTo(N, PI32V2::FTOF_FLOOR_RR, MVT::f32, X);
+  else {
+    SDLoc DL(N);
+    SDValue Floor(CurDAG->getMachineNode(PI32V2::FTOI_FLOOR_RR, DL, MVT::i32, X),
+                  0);
+    CurDAG->SelectNodeTo(N, PI32V2::ITOF_RR, MVT::f32, Floor);
+  }
+  return true;
+}
+
 // For x < K ? x : K (and the greater-than counterpart), a NaN x
 // selects K, just as fmin/fmax pick the numeric operand. On a zero tie
-// the select returns K, while fmin prefers -0 and fmax prefers +0.
+// strict comparisons select K, inclusive ones X. For the latter K must
+// have the other zero sign so the instruction preserves X on a tie.
 bool PI32V2DAGToDAGISel::tryFPMinMax(SDNode *N) {
   if (!Subtarget->hasFPRev1() || N->getValueType(0) != MVT::f32)
     return false;
   SDValue X = N->getOperand(0), K = N->getOperand(1);
   if (N->getOperand(2) != X || N->getOperand(3) != K)
     return false;
-  unsigned Cond = N->getConstantOperandVal(4);
-  // With nnan the DAG can use SETGT/SETLT. Zero ties still matter.
-  bool IsMax = Cond == (PI32V2::SelectFloat | ISD::SETOGT) ||
-               Cond == (PI32V2::SelectFloat | ISD::SETGT);
-  if (!IsMax && Cond != (PI32V2::SelectFloat | ISD::SETOLT) &&
-      Cond != (PI32V2::SelectFloat | ISD::SETLT))
+  if (X.getValueType() != MVT::f32)
     return false;
+  unsigned CC = N->getConstantOperandVal(4) & ~PI32V2::SelectFloat;
+  bool IsMax = CC == ISD::SETOGT || CC == ISD::SETGT ||
+               CC == ISD::SETOGE || CC == ISD::SETGE;
+  if (!IsMax && CC != ISD::SETOLT && CC != ISD::SETLT &&
+      CC != ISD::SETOLE && CC != ISD::SETLE)
+    return false;
+  bool Inclusive = CC == ISD::SETOGE || CC == ISD::SETGE ||
+                   CC == ISD::SETOLE || CC == ISD::SETLE;
   auto *C = dyn_cast<ConstantFPSDNode>(K);
   if (!C || !C->getValueAPF().isFinite())
     return false;
-  if (C->isZero() && C->isNegative() == IsMax)
+  if (C->isZero() && C->isNegative() == (IsMax != Inclusive))
     return false;
   CurDAG->SelectNodeTo(N, IsMax ? PI32V2::FMAX_RRR : PI32V2::FMIN_RRR,
                        MVT::f32, X, K);
@@ -306,19 +360,21 @@ SDValue PI32V2DAGToDAGISel::makePair(SDValue Lo, SDValue Hi, const SDLoc &DL) {
       CurDAG->getMachineNode(TargetOpcode::REG_SEQUENCE, DL, MVT::i64, Ops), 0);
 }
 
-// A full product added to a register pair, after i64 legalization. The low
-// add must supply the carry to this high add, which must end the carry chain.
-bool PI32V2DAGToDAGISel::tryMAdd(SDNode *N) {
+// A full product added to or subtracted from a pair after i64 legalization.
+// The low half supplies the carry and the high half ends the chain.
+bool PI32V2DAGToDAGISel::tryMulAcc(SDNode *N) {
   if (N->getValueType(0) != MVT::i32 || !SDValue(N, 1).use_empty())
     return false;
   SDValue Carry = N->getOperand(2);
-  if (Carry.getOpcode() != ISD::ADDC || !Carry.hasOneUse())
+  bool Sub = N->getOpcode() == ISD::SUBE;
+  if (Carry.getOpcode() != (Sub ? ISD::SUBC : ISD::ADDC) || !Carry.hasOneUse())
     return false;
   SDValue Low(Carry.getNode(), 0);
   if (Low.use_empty())
     return false;
 
-  for (unsigned I = 0; I < 2; ++I) {
+  // For subtraction the product must be on the right in both halves.
+  for (unsigned I = Sub ? 1 : 0; I < 2; ++I) {
     SDValue Product = Low.getOperand(I);
     if ((Product.getOpcode() != ISD::SMUL_LOHI &&
          Product.getOpcode() != ISD::UMUL_LOHI) ||
@@ -326,7 +382,7 @@ bool PI32V2DAGToDAGISel::tryMAdd(SDNode *N) {
         !Product.getValue(1).hasOneUse())
       continue;
     unsigned J = N->getOperand(0) == Product.getValue(1) ? 0 : 1;
-    if (N->getOperand(J) != Product.getValue(1))
+    if ((Sub && J != 1) || N->getOperand(J) != Product.getValue(1))
       continue;
 
     // Avoid materializing an accumulator for an immediate add, except
@@ -334,7 +390,8 @@ bool PI32V2DAGToDAGISel::tryMAdd(SDNode *N) {
     SDValue Lo = Low.getOperand(1 - I), Hi = N->getOperand(1 - J);
     if (isa<ConstantSDNode>(Lo) || isa<ConstantSDNode>(Hi)) {
       auto *Bias = dyn_cast<ConstantSDNode>(Lo);
-      if (!Bias || !isNullConstant(Hi) || !isPowerOf2_32(Bias->getZExtValue()))
+      if (Sub || !Bias || !isNullConstant(Hi) ||
+          !isPowerOf2_32(Bias->getZExtValue()))
         continue;
     }
     // Replacing Low must not make the accumulator depend on the result.
@@ -342,8 +399,9 @@ bool PI32V2DAGToDAGISel::tryMAdd(SDNode *N) {
       continue;
 
     SDLoc DL(N);
-    unsigned Opc = Product.getOpcode() == ISD::SMUL_LOHI ? PI32V2::MADD_S_PRR
-                                                         : PI32V2::MADD_U_PRR;
+    bool Signed = Product.getOpcode() == ISD::SMUL_LOHI;
+    unsigned Opc = Sub ? (Signed ? PI32V2::MSUB_S_PRR : PI32V2::MSUB_U_PRR)
+                       : (Signed ? PI32V2::MADD_S_PRR : PI32V2::MADD_U_PRR);
     SDValue Pair(CurDAG->getMachineNode(Opc, DL, MVT::i64, makePair(Lo, Hi, DL),
                                         Product.getOperand(0),
                                         Product.getOperand(1)),
@@ -482,7 +540,11 @@ void PI32V2DAGToDAGISel::Select(SDNode *N) {
     CurDAG->RemoveDeadNode(N);
     return;
   }
-  if (N->getOpcode() == ISD::ADDE && tryMAdd(N))
+  if ((N->getOpcode() == ISD::ADDE || N->getOpcode() == ISD::SUBE) &&
+      tryMulAcc(N))
+    return;
+  if ((N->getOpcode() == PI32V2ISD::SELECT_CC || N->getOpcode() == ISD::SUB) &&
+      tryFloor(N))
     return;
   if (N->getOpcode() == PI32V2ISD::SELECT_CC && tryFPMinMax(N))
     return;

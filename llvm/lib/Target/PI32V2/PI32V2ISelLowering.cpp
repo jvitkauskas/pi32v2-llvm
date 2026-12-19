@@ -142,15 +142,18 @@ PI32V2TargetLowering::PI32V2TargetLowering(const TargetMachine &TM,
          {ISD::FNEG, ISD::FABS, ISD::FCOPYSIGN, ISD::FREM, ISD::FSQRT,
           ISD::FSIN, ISD::FCOS, ISD::FSINCOS, ISD::FTAN, ISD::FPOW,
           ISD::FPOWI, ISD::FLDEXP, ISD::FFREXP, ISD::FLOG, ISD::FLOG2,
-          ISD::FLOG10, ISD::FEXP, ISD::FEXP2, ISD::FEXP10, ISD::FCEIL,
-          ISD::FFLOOR, ISD::FTRUNC, ISD::FRINT, ISD::FNEARBYINT,
-          ISD::FROUND, ISD::FROUNDEVEN, ISD::FMA, ISD::FMAD, ISD::FMINNUM,
-          ISD::FMAXNUM, ISD::FMINIMUM, ISD::FMAXIMUM, ISD::FMINIMUMNUM,
-          ISD::FMAXIMUMNUM, ISD::FCANONICALIZE, ISD::LRINT, ISD::LLRINT,
+          ISD::FLOG10, ISD::FEXP, ISD::FEXP2, ISD::FEXP10, ISD::FRINT,
+          ISD::FNEARBYINT, ISD::FROUND, ISD::FMA, ISD::FMAD,
+          ISD::FMINIMUM, ISD::FMAXIMUM, ISD::FCANONICALIZE, ISD::LRINT, ISD::LLRINT,
           ISD::LROUND, ISD::LLROUND, ISD::FP16_TO_FP, ISD::FP_TO_FP16,
           ISD::BF16_TO_FP, ISD::FP_TO_BF16, ISD::IS_FPCLASS,
           ISD::FP_TO_SINT_SAT, ISD::FP_TO_UINT_SAT})
       setOperationAction(Op, MVT::f32, Expand);
+    for (unsigned Op :
+         {ISD::FFLOOR, ISD::FCEIL, ISD::FTRUNC, ISD::FROUNDEVEN,
+          ISD::FMINNUM, ISD::FMAXNUM, ISD::FMINIMUMNUM, ISD::FMAXIMUMNUM})
+      setOperationAction(Op, MVT::f32, Legal);
+    setTargetDAGCombine({ISD::FMINIMUM, ISD::FMAXIMUM});
     setOperationAction(ISD::BR_CC, MVT::f32, Legal);
     setOperationAction(ISD::SETCC, MVT::f32, Expand);
     setOperationAction(ISD::SELECT, MVT::f32, Expand);
@@ -389,6 +392,16 @@ SDValue PI32V2TargetLowering::PerformDAGCombine(SDNode *N,
   SelectionDAG &DAG = DCI.DAG;
   SDLoc DL(N);
   switch (N->getOpcode()) {
+  case ISD::FMINIMUM:
+  case ISD::FMAXIMUM: {
+    // The propagating forms agree with the hardware only without NaNs.
+    if (N->getValueType(0) != MVT::f32 || !N->getFlags().hasNoNaNs())
+      return SDValue();
+    unsigned Opc = N->getOpcode() == ISD::FMINIMUM ? ISD::FMINIMUMNUM
+                                                   : ISD::FMAXIMUMNUM;
+    return DAG.getNode(Opc, DL, MVT::f32, N->getOperand(0), N->getOperand(1),
+                       N->getFlags());
+  }
   case ISD::BR_CC: {
     ISD::CondCode CC = cast<CondCodeSDNode>(N->getOperand(1))->get();
     SDValue LHS = N->getOperand(2), RHS = N->getOperand(3);

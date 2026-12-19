@@ -342,6 +342,28 @@ bool PI32V2InstrInfo::shouldHoist(const MachineInstr &MI,
 // in a register (and spilled in a loop), but only for speed: each copy is 6 or
 // 4 bytes, a reload 2.
 bool PI32V2InstrInfo::isReMaterializableImpl(const MachineInstr &MI) const {
+  // Reload incoming words from their original stack slots instead of
+  // spilling copies. Leave the generic invariant-load checks in place.
+  if (MI.getOpcode() == PI32V2::LDW_FI) {
+    if (!MI.getOperand(1).isFI() || !MI.getOperand(2).isImm() ||
+        MI.getOperand(2).getImm() != 0 ||
+        !MI.hasOneMemOperand() || (*MI.memoperands_begin())->isAtomic())
+      return false;
+    int FI = MI.getOperand(1).getIndex();
+    const MachineFrameInfo &MFI = MI.getMF()->getFrameInfo();
+    if (!MFI.isFixedObjectIndex(FI) || !MFI.isImmutableObjectIndex(FI) ||
+        MFI.getObjectSize(FI) != 4)
+      return false;
+    // Prefer a spill to rebuilding a distant address at each use. Allow
+    // room for saves and spills as in isDirectSPAccess. This is a cost
+    // estimate only: PEI handles any further frame growth.
+    const MachineFunction &MF = *MI.getMF();
+    int64_t Offset = MFI.getObjectOffset(FI);
+    unsigned Reach = RI.getFrameRegister(MF) == PI32V2::SP ? 4092 : 1020;
+    if (Offset < 0 || Offset % 4 ||
+        MFI.estimateStackSize(MF) + 128 + Offset > Reach)
+      return false;
+  }
   if ((MI.getOpcode() == PI32V2::LI_U32 || MI.getOpcode() == PI32V2::LI_MODIMM) &&
       MI.getMF()->getFunction().hasOptSize())
     return false;

@@ -25,6 +25,7 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/RegisterScavenging.h"
 #include "llvm/Support/ErrorHandling.h"
+#include <algorithm>
 
 using namespace llvm;
 
@@ -54,9 +55,29 @@ void PI32V2FrameLowering::determineCalleeSaves(MachineFunction &MF,
 void PI32V2FrameLowering::processFunctionBeforeFrameFinalized(
     MachineFunction &MF, RegScavenger *RS) const {
   MachineFrameInfo &MFI = MF.getFrameInfo();
-  if (RS && (MFI.estimateStackSize(MF) > (hasFP(MF) ? 200 : 4000)))
-    RS->addScavengingFrameIndex(
-        MFI.CreateSpillStackObject(4, Align(4)));
+  if (!RS)
+    return;
+  // Incoming arguments can be far from the frame base even in a small
+  // frame. Allow for saves and for the shortest (byte) access range.
+  bool FP = hasFP(MF);
+  int64_t Extra = 0;
+  for (int FI = MFI.getObjectIndexBegin(); FI < 0; ++FI)
+    if (!MFI.isDeadObjectIndex(FI))
+      Extra = std::max(Extra, MFI.getObjectOffset(FI));
+  if (MFI.estimateStackSize(MF) + Extra <= (FP ? 200 : 4000))
+    return;
+  RS->addScavengingFrameIndex(MFI.CreateSpillStackObject(4, Align(4)));
+  // Indexed stores need both a copy of SP and a register for the offset.
+  // With a frame pointer the base is already in a GPR.
+  if (!FP)
+    for (const MachineBasicBlock &MBB : MF)
+      for (const MachineInstr &MI : MBB)
+        if (MI.getOpcode() == PI32V2::STW_FI ||
+            MI.getOpcode() == PI32V2::STH_FI ||
+            MI.getOpcode() == PI32V2::STB_FI) {
+          RS->addScavengingFrameIndex(MFI.CreateSpillStackObject(4, Align(4)));
+          return;
+        }
 }
 
 bool PI32V2FrameLowering::hasReservedCallFrame(const MachineFunction &MF) const {
