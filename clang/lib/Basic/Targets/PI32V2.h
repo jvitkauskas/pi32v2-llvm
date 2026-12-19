@@ -80,6 +80,11 @@ public:
   }
   std::string_view getClobbers() const override { return ""; }
   bool hasBitIntType() const override { return true; }
+  // A landing pad gets the exception in r0 and the selector in r1, as JieLi's
+  // compiler has it: where a personality routine puts them (_Unwind_SetGR).
+  int getEHDataRegisterNumber(unsigned RegNo) const override {
+    return RegNo < 2 ? static_cast<int>(RegNo) : -1;
+  }
 };
 } // namespace targets
 } // namespace clang

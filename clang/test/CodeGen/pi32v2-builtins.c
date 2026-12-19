@@ -36,3 +36,16 @@ int sextra_neg(int a) { return __builtin_pi32v2_sextra(a, -1, 8); }
 // CHECK: lshr i32 %a, 4
 // CHECK-NOT: and
 int uextra_wide(int a) { return __builtin_pi32v2_uextra(a, 4, 40); }
+
+// The registers a landing pad gets the exception and the selector in.
+// CHECK-LABEL: @eh_regno0(
+// CHECK: ret i32 0
+int eh_regno0(void) { return __builtin_eh_return_data_regno(0); }
+
+// CHECK-LABEL: @eh_regno1(
+// CHECK: ret i32 1
+int eh_regno1(void) { return __builtin_eh_return_data_regno(1); }
+
+// CHECK-LABEL: @eh_regno2(
+// CHECK: ret i32 -1
+int eh_regno2(void) { return __builtin_eh_return_data_regno(2); }
