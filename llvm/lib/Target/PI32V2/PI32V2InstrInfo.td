@@ -273,17 +273,6 @@ def : Pat<(add GPR:$a, GPR:$b), (ADD_RRR_L GPR:$a, GPR:$b)>;
 def : Pat<(add GPR:$a, simm14:$n), (ADD_S14_RRI GPR:$a, imm:$n)>;
 let AddedComplexity = -1 in
 def : Pat<(add GPR:$a, modimm:$n), (ADD_MODIMM_RRI GPR:$a, imm:$n)>;
-// Subtract a modified immediate when its negation cannot be added.
-// Only match plain add: subtraction has different carry semantics.
-def negmodimm : ImmLeaf<i32, [{
-  return !isInt<14>(Imm) && !PI32V2::modImmRawFor(uint32_t(Imm)) &&
-         PI32V2::modImmRawFor(0u - uint32_t(Imm)).has_value();
-}]>;
-def negimm32 : SDNodeXForm<imm, [{
-  return CurDAG->getTargetConstant(0u - uint32_t(N->getZExtValue()),
-                                   SDLoc(N), MVT::i32);
-}]>;
-def : Pat<(add GPR:$a, negmodimm:$n), (SUB_MODIMM_RRI GPR:$a, (negimm32 imm:$n))>;
 def : Pat<(sub GPR:$a, GPR:$b), (SUB_RRR_L GPR:$a, GPR:$b)>;
 def : Pat<(and GPR:$a, GPR:$b), (AND_RRR GPR:$a, GPR:$b)>;
 def : Pat<(and GPR:$a, modimm:$n), (AND_MODIMM_RRI GPR:$a, imm:$n)>;

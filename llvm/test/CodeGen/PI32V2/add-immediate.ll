@@ -51,15 +51,6 @@ define i64 @large(i64 %a) {
   ret i64 %r
 }
 
-; Only the negation is encodable. Use a subtract for a plain i32 add.
-; CHECK-LABEL: subtract:
-; CHECK:       r0 = r0 - 0x10000
-; CHECK-NEXT:  rts
-define i32 @subtract(i32 %x) {
-  %r = add i32 %x, -65536
-  ret i32 %r
-}
-
 ; The high word still needs the add's carry.
 ; CHECK-LABEL: carry:
 ; CHECK-NOT:   - 0x10000
