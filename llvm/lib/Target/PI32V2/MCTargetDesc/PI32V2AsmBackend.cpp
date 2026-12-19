@@ -171,6 +171,11 @@ void PI32V2AsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
   unsigned Kind = Fixup.getKind();
   if (Kind < FirstTargetFixupKind) {
     unsigned Size = getFixupKindInfo(Fixup.getKind()).TargetSize / 8;
+    if (IsResolved && (Kind == FK_Data_1 || Kind == FK_Data_2) &&
+        !isIntN(Size * 8, int64_t(Value)) && !isUIntN(Size * 8, Value)) {
+      getContext().reportError(Fixup.getLoc(), "value out of range");
+      return;
+    }
     for (unsigned I = 0; I < Size; ++I)
       Data[I] |= uint8_t(Value >> (8 * I));
     return;

@@ -52,7 +52,17 @@ public:
                         int *BytesAdded = nullptr) const override;
   bool
   reverseBranchCondition(SmallVectorImpl<MachineOperand> &Cond) const override;
+  /// The most bytes an instruction can take once assembled: branch relaxation
+  /// and the choice of a switch's table rely on it.
   unsigned getInstSizeInBytes(const MachineInstr &MI) const override;
+  InstSizeVerifyMode
+  getInstSizeVerifyMode(const MachineInstr &MI) const override;
+  unsigned
+  getInlineAsmLength(const char *Str, const MCAsmInfo &MAI,
+                     const TargetSubtargetInfo *STI = nullptr) const override;
+  MachineBasicBlock *getBranchDestBlock(const MachineInstr &MI) const override;
+  bool isBranchOffsetInRange(unsigned BranchOpc,
+                             int64_t BrOffset) const override;
   bool shouldHoist(const MachineInstr &MI,
                    const MachineLoop *FromLoop) const override;
   bool isReMaterializableImpl(const MachineInstr &MI) const override;

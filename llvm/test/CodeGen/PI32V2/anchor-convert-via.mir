@@ -1,0 +1,35 @@
+# RUN: llc -mtriple=pi32v2 -mcpu=r3 -pi32v2-share-far-base=false -start-after=finalize-isel -stop-after=register-coalescer -verify-machineinstrs %s -o - | FileCheck %s
+#
+# When PI32V2AnchorBase replaces an access that went through an add (First.Via)
+# with a pre-increment anchor, it must mark the original access Done, clear
+# First.Via, and drop stale kill flags on First.Base so the second pass does
+# not touch erased instructions or leave invalid kills.
+--- |
+  define i32 @anchor_via_pre(ptr %p) { ret i32 0 }
+...
+---
+name: anchor_via_pre
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r0
+    ; CHECK-LABEL: name: anchor_via_pre
+    ; CHECK: LDW_PRE
+    ; CHECK: LD_W_L
+    ; CHECK: LD_W_L
+    ; CHECK: PseudoRET
+    %0:gpr = COPY $r0
+    %a1:gpr = ADD_S14_RRI %0, 200, implicit-def dead $psr
+    %v1:gpr = LD_W_L killed %a1, 0 :: (load (s32))
+    %a2:gpr = ADD_S14_RRI %0, 204, implicit-def dead $psr
+    %v2:gpr = LD_W_L killed %a2, 0 :: (load (s32))
+    %a3:gpr = ADD_S14_RRI %0, 208, implicit-def dead $psr
+    %v3:gpr = LD_W_L killed %a3, 0 :: (load (s32))
+    %a4:gpr = ADD_S14_RRI killed %0, 900, implicit-def dead $psr
+    %v4:gpr = LD_W_L killed %a4, 0 :: (load (s32))
+    %s1:gpr = ADD_RRR_L killed %v1, killed %v2, implicit-def dead $psr
+    %s2:gpr = ADD_RRR_L killed %s1, killed %v3, implicit-def dead $psr
+    %s3:gpr = ADD_RRR_L killed %s2, killed %v4, implicit-def dead $psr
+    $r0 = COPY killed %s3
+    PseudoRET implicit $r0
+...

@@ -126,3 +126,27 @@ body: |
     $r4 = FMIN_RRR $r7, $r3, implicit-def dead $psr
     PseudoRET implicit $r1, implicit $r2, implicit $r4, implicit $r5
 ...
+---
+name: if_block_carry
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r0, $r1, $r2, $r3, $r4, $r7
+
+    ; A PSR write inside an if block is conditional and does not kill PSR.
+    ; Moving the first add down to pair with the load would clobber carry.
+    ; CHECK-LABEL: name: if_block_carry
+    ; CHECK:      $r7 = ADD_RRR_L
+    ; CHECK-NEXT: $r0 = ADD_RRR_L
+    ; CHECK-NEXT: $r5 = LD_W_L
+    ; CHECK-NEXT: IFS_GT_RI_S12
+    ; CHECK-NEXT: $r4 = ADD_S14_RRI
+    ; CHECK-NEXT: $r1 = ADDC_RRR
+    $r7 = ADD_RRR_L killed $r7, $r4, implicit-def dead $psr
+    $r0 = ADD_RRR_L killed $r0, killed $r2, implicit-def $psr
+    $r5 = LD_W_L killed $r3, 0 :: (load (s32))
+    IFS_GT_RI_S12 $r4, 5, 1, 0
+    $r4 = ADD_S14_RRI $r4, 7, implicit-def dead $psr
+    $r1 = ADDC_RRR killed $r1, $r4, implicit-def dead $psr, implicit killed $psr
+    PseudoRET implicit $r0, implicit $r1, implicit $r5, implicit $r7
+...

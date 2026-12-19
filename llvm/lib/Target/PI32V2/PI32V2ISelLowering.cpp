@@ -78,6 +78,10 @@ PI32V2TargetLowering::PI32V2TargetLowering(const TargetMachine &TM,
   for (unsigned Op : {ISD::GlobalAddress, ISD::ExternalSymbol,
                       ISD::BlockAddress, ISD::JumpTable, ISD::ConstantPool})
     setOperationAction(Op, MVT::i32, Custom);
+  // Thread-local variables are emulated (__emutls_get_address), as JieLi's
+  // compiler makes them; there is no thread pointer.
+  setOperationAction(ISD::GlobalTLSAddress, MVT::i32, Custom);
+  setOperationAction(ISD::INTRINSIC_WO_CHAIN, MVT::Other, Custom);
 
   setOperationAction(ISD::BR_CC, MVT::i32, Legal);
   // Traps are an instruction of their own (PseudoTRAP), not a call to abort().
@@ -179,6 +183,32 @@ SDValue PI32V2TargetLowering::LowerOperation(SDValue Op,
   case ISD::JumpTable:
   case ISD::ConstantPool:
     return lowerAddress(Op, DAG);
+  case ISD::GlobalTLSAddress:
+    if (DAG.getTarget().useEmulatedTLS())
+      return LowerToTLSEmulatedModel(cast<GlobalAddressSDNode>(Op), DAG);
+    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
+        DAG.getMachineFunction().getFunction(),
+        "thread-local storage other than emulated TLS",
+        SDLoc(Op).getDebugLoc()));
+    return DAG.getPOISON(Op.getValueType());
+  case ISD::INTRINSIC_WO_CHAIN:
+    if (Op.getConstantOperandVal(0) != Intrinsic::thread_pointer)
+      return Op;
+    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
+        DAG.getMachineFunction().getFunction(), "the thread pointer",
+        SDLoc(Op).getDebugLoc()));
+    return DAG.getPOISON(Op.getValueType());
+  // Custom for their 64-bit results only (ReplaceNodeResults). A word shift
+  // with a 64-bit amount, from splitting a wider one, gets here too: the
+  // generic expansion of the amount.
+  case ISD::SHL:
+  case ISD::SRL:
+  case ISD::SRA:
+  case ISD::UDIV:
+  case ISD::SDIV:
+  case ISD::UREM:
+  case ISD::SREM:
+    return SDValue();
   case ISD::SELECT_CC:
     return lowerSelectCC(Op, DAG);
   case ISD::BR_JT: {
@@ -675,10 +705,21 @@ SDValue PI32V2TargetLowering::LowerCall(CallLoweringInfo &CLI,
       for (const Value *A : CLI.CB->args()) {
         if (!A->getType()->isPointerTy())
           continue;
-        const Value *O = getUnderlyingObject(A);
-        while (auto *Fr = dyn_cast<FreezeInst>(O))
-          O = getUnderlyingObject(Fr->getOperand(0));
-        Ok &= !isa<AllocaInst>(O);
+        SmallVector<const Value *, 4> Work = {A};
+        SmallPtrSet<const Value *, 8> Seen;
+        while (!Work.empty() && Ok) {
+          SmallVector<const Value *, 4> Objs;
+          getUnderlyingObjects(Work.pop_back_val(), Objs);
+          for (const Value *O : Objs) {
+            if (!Seen.insert(O).second)
+              continue;
+            if (auto *Fr = dyn_cast<FreezeInst>(O))
+              Work.push_back(Fr->getOperand(0));
+            else if (isa<AllocaInst>(O) || isa<SelectInst>(O) ||
+                     isa<PHINode>(O))
+              Ok = false;
+          }
+        }
       }
     // Calls with no IR call (libcalls) are checked in the DAG, through
     // constant offsets, that rounding ((sp + 15) & ~15) and freeze.
@@ -1022,5 +1063,15 @@ unsigned PI32V2::branchWithImm(unsigned Br) {
   default:
     report_fatal_error("PI32V2: no compare-with-constant branch");
   }
+}
+
+Register PI32V2TargetLowering::getExceptionPointerRegister(
+    const Constant *) const {
+  return PI32V2::R0;
+}
+
+Register PI32V2TargetLowering::getExceptionSelectorRegister(
+    const Constant *) const {
+  return PI32V2::R1;
 }
 

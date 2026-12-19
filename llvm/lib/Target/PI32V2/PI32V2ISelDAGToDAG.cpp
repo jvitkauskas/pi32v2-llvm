@@ -31,6 +31,14 @@ public:
   }
 
   void Select(SDNode *N) override;
+  // An inline asm memory operand: its address in a register, printed as
+  // [rN+0] (PI32V2AsmPrinter).
+  bool SelectInlineAsmMemoryOperand(const SDValue &Op,
+                                    InlineAsm::ConstraintCode ConstraintID,
+                                    std::vector<SDValue> &OutOps) override {
+    OutOps.push_back(Op);
+    return false;
+  }
   bool tryFloor(SDNode *N);
   bool tryFPMinMax(SDNode *N);
   bool tryInsert(SDNode *N);

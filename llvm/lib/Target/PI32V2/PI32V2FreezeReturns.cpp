@@ -18,6 +18,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "PI32V2FreezeReturns.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/IRBuilder.h"
@@ -43,12 +44,19 @@ PreservedAnalyses PI32V2FreezeReturnsPass::run(Function &F,
     auto *Phi = dyn_cast<PHINode>(V);
     if (!Phi)
       continue;
+    // Duplicate edges from the same predecessor (e.g. a switch with several
+    // cases targeting this block) must carry the same incoming value.
+    DenseMap<BasicBlock *, Value *> Frozen;
     for (unsigned I = 0; I < Phi->getNumIncomingValues(); ++I) {
       Value *In = Phi->getIncomingValue(I);
       if (!isa<UndefValue>(In) || isa<PoisonValue>(In))
         continue;
-      Instruction *T = Phi->getIncomingBlock(I)->getTerminator();
-      Phi->setIncomingValue(I, new FreezeInst(In, "ret.undef", T->getIterator()));
+      BasicBlock *Pred = Phi->getIncomingBlock(I);
+      Value *&FVal = Frozen[Pred];
+      if (!FVal)
+        FVal = new FreezeInst(In, "ret.undef",
+                              Pred->getTerminator()->getIterator());
+      Phi->setIncomingValue(I, FVal);
       Changed = true;
     }
   }

@@ -40,7 +40,7 @@ Value *CodeGenFunction::EmitPI32V2BuiltinExpr(unsigned BuiltinID,
   llvm::Type *Void = Builder.getVoidTy();
   auto Arg = [&](unsigned N) { return EmitScalarExpr(E->getArg(N)); };
   auto ConstArg = [&](unsigned N) {
-    return E->getArg(N)->EvaluateKnownConstInt(getContext()).getZExtValue();
+    return E->getArg(N)->EvaluateKnownConstInt(getContext()).getSExtValue();
   };
   switch (BuiltinID) {
   default:
@@ -88,14 +88,14 @@ Value *CodeGenFunction::EmitPI32V2BuiltinExpr(unsigned BuiltinID,
     // the l bits from bit p (bits past 31 read as 0); sextra sign-extends a
     // field that ends inside the word
     Value *X = Arg(0);
-    uint64_t P = ConstArg(1), L = ConstArg(2);
-    if (L == 0 || P >= 32)
+    int64_t P = ConstArg(1), L = ConstArg(2);
+    if (P < 0 || P >= 32 || L <= 0)
       return ConstantInt::get(I32, 0);
     bool Signed = BuiltinID == PI32V2::BI__builtin_pi32v2_sextra;
-    if (Signed && P + L <= 32)
+    if (Signed && L <= 32 - P)
       return Builder.CreateAShr(Builder.CreateShl(X, 32 - P - L), 32 - L);
     Value *V = Builder.CreateLShr(X, P);
-    if (P + L < 32)
+    if (L < 32 - P)
       V = Builder.CreateAnd(V, (uint64_t(1) << L) - 1);
     return V;
   }

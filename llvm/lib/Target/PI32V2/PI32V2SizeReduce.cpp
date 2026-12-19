@@ -896,7 +896,7 @@ bool PI32V2SizeReduce::runOnMachineFunction(MachineFunction &MF) {
     }
     if (EnableCopyRecolor)
       for (MachineInstr &MI : make_early_inc_range(MBB))
-        if (isScalarMove(MI) &&
+        if (isScalarMove(MI) && !MI.getOperand(1).isUndef() &&
             MI.getOperand(0).getReg() == MI.getOperand(1).getReg()) {
           MI.eraseFromParent();
           Changed = true;

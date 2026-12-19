@@ -186,6 +186,10 @@ public:
       addPass(createPI32V2IfBlocksPass());
       addPass(createPI32V2PacketizePass());
     }
+    // Last, on the final code: a conditional branch over more than 64 KB
+    // becomes its inverse around a goto. The assembler picks the sizes, but
+    // only up to what one instruction reaches.
+    addPass(&BranchRelaxationPassID);
   }
 };
 } // namespace

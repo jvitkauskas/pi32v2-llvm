@@ -35,6 +35,11 @@ public:
                               MutableArrayRef<CalleeSavedInfo> CSI,
                               const TargetRegisterInfo *TRI) const override;
   bool hasReservedCallFrame(const MachineFunction &MF) const override;
+  // A frame object's offset from the stack pointer before the prologue, or in
+  // an interrupt handler, from the one after its push of {psr, reti}.
+  static int64_t getObjectOffset(const MachineFunction &MF, int FI);
+  StackOffset getFrameIndexReference(const MachineFunction &MF, int FI,
+                                     Register &FrameReg) const override;
   void determineCalleeSaves(MachineFunction &MF, BitVector &SavedRegs,
                             RegScavenger *RS) const override;
   void processFunctionBeforeFrameFinalized(MachineFunction &MF,

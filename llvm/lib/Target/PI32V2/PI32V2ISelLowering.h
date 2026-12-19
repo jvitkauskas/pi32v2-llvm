@@ -128,9 +128,38 @@ public:
     return VT.isVector() ? VT.changeVectorElementTypeToInteger() : MVT::i32;
   }
 
+  // V: memory that is not offsettable. Every memory operand is one register
+  // here, so it is like m.
+  InlineAsm::ConstraintCode
+  getInlineAsmMemConstraint(StringRef ConstraintCode) const override {
+    if (ConstraintCode == "V")
+      return InlineAsm::ConstraintCode::m;
+    return TargetLowering::getInlineAsmMemConstraint(ConstraintCode);
+  }
+
   std::pair<unsigned, const TargetRegisterClass *>
   getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
                                StringRef Constraint, MVT VT) const override;
+
+  // Landing-pad exception pointer and selector arrive in r0 and r1.
+  Register
+  getExceptionPointerRegister(const Constant *PersonalityFn) const override;
+  Register
+  getExceptionSelectorRegister(const Constant *PersonalityFn) const override;
+
+  // Operations with no __sync_* runtime helper expand to a cmpxchg loop.
+  AtomicExpansionKind
+  shouldExpandAtomicRMWInIR(const AtomicRMWInst *AI) const override {
+    switch (AI->getOperation()) {
+    case AtomicRMWInst::UIncWrap:
+    case AtomicRMWInst::UDecWrap:
+    case AtomicRMWInst::USubCond:
+    case AtomicRMWInst::USubSat:
+      return AtomicExpansionKind::CmpXChg;
+    default:
+      return TargetLoweringBase::shouldExpandAtomicRMWInIR(AI);
+    }
+  }
 
 private:
   SDValue lowerCopyToPair(SDValue Op, SelectionDAG &DAG) const;

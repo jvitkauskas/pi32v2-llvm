@@ -9,6 +9,7 @@
 #include "PI32V2RegisterInfo.h"
 #include "MCTargetDesc/PI32V2BaseInfo.h"
 #include "MCTargetDesc/PI32V2MCTargetDesc.h"
+#include "PI32V2FrameLowering.h"
 #include "PI32V2InstrInfo.h"
 #include "PI32V2MachineFunctionInfo.h"
 #include "PI32V2Subtarget.h"
@@ -299,11 +300,12 @@ bool PI32V2RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   DebugLoc DL = MI.getDebugLoc();
 
   int FI = MI.getOperand(FIOperandNum).getIndex();
-  int64_t Offset = MFI.getObjectOffset(FI) + MFI.getStackSize() + SPAdj +
+  int64_t BaseOff = PI32V2FrameLowering::getObjectOffset(MF, FI);
+  int64_t Offset = BaseOff + MFI.getStackSize() + SPAdj +
                    MI.getOperand(FIOperandNum + 1).getImm();
   bool FP = getFrameRegister(MF) == PI32V2::R7;
   if (FP)
-    Offset = MFI.getObjectOffset(FI) + MI.getOperand(FIOperandNum + 1).getImm() +
+    Offset = BaseOff + MI.getOperand(FIOperandNum + 1).getImm() +
              MFI.getStackSize();
 
   unsigned Opc = MI.getOpcode();
@@ -442,9 +444,10 @@ bool PI32V2RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
         Start = BuildMI(MBB, II, DL, TII.get(PI32V2::MOV_R_SR), Base)
                     .addReg(PI32V2::SP)->getIterator();
       }
-      Register Index = F.Store ? RS->scavengeRegisterBackwards(
-                                     PI32V2::GPRRegClass, Start, false, 0)
-                               : Val;
+      Register Index = (F.Store || Base == Val)
+                           ? RS->scavengeRegisterBackwards(PI32V2::GPRRegClass,
+                                                           Start, false, 0)
+                           : Val;
       unsigned LoadImm = isInt<16>(Offset) ? PI32V2::LI_S16 : PI32V2::LI_U32;
       BuildMI(MBB, II, DL, TII.get(LoadImm), Index).addImm(Offset);
       auto Access = BuildMI(MBB, II, DL, TII.get(F.IdxOp));

@@ -126,14 +126,23 @@ static bool independent(const MachineInstr &A, const MachineInstr &MI,
 }
 
 // Whether the flags are read from It on before they are written again.
+// A write inside an if block executes conditionally and does not kill PSR.
 static bool flagsLive(MachineBasicBlock::iterator It, MachineBasicBlock &MBB,
                       const TargetRegisterInfo *TRI) {
+  unsigned InIf = 0;
   for (; It != MBB.end(); ++It) {
     if (It->isDebugInstr())
       continue;
+    bool Cond = InIf > 0;
+    if (InIf)
+      --InIf;
+    if (PI32V2::isIfOpener(It->getOpcode())) {
+      InIf = It->getOperand(2).getImm() + It->getOperand(3).getImm();
+      Cond = true;
+    }
     if (touches(*It, PI32V2::PSR, TRI, false, true))
       return true;
-    if (touches(*It, PI32V2::PSR, TRI, true, false))
+    if (!Cond && touches(*It, PI32V2::PSR, TRI, true, false))
       return false;
   }
   for (MachineBasicBlock *S : MBB.successors())
