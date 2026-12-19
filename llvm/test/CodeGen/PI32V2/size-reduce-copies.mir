@@ -5,6 +5,7 @@
   define void @copy_out() { ret void }
   define void @copy_in() { ret void }
   define void @output_live() { ret void }
+  define void @undef_self_move() { ret void }
 ...
 
 # The fixed return register is free until the final move. Define the value
@@ -56,5 +57,20 @@ body: |
     renamable $r3 = ADD_F_RRR $r1, $r2
     ST_W_L $r1, 0, $r0
     $r0 = COPY killed renamable $r3
+    PseudoRET $r0, implicit $rets
+...
+
+# A self-move from undef defines the register and must not be erased.
+---
+name: undef_self_move
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r0
+    ; CHECK-LABEL: name: undef_self_move
+    ; CHECK: $r1 = MOV_RR undef $r1
+    ; CHECK: $r0 = ADD_RRR_L
+    $r1 = MOV_RR undef $r1
+    $r0 = ADD_RRR_L killed $r0, killed $r1, implicit-def dead $psr
     PseudoRET $r0, implicit $rets
 ...

@@ -89,7 +89,7 @@ bool PI32V2DecBranch::convert(MachineBasicBlock &B) {
   if (!Dec || !Dec->registerDefIsDead(PI32V2::PSR, TRI))
     return false;
   BuildMI(B, BrI, Br.getDebugLoc(), TII->get(PI32V2::PseudoDBNZ), R)
-      .addReg(R)
+      .addReg(R, getUndefRegState(Dec->getOperand(1).isUndef()))
       .add(Br.getOperand(2));
   Dec->eraseFromParent();
   Br.eraseFromParent();
