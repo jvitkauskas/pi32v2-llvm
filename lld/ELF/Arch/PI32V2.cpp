@@ -131,11 +131,11 @@ void PI32V2::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     halfword(loc, 1, val);
     break;
   case R_PI32V2_ABS8:
-    checkInt(ctx, loc, v, 8, rel);
+    checkIntUInt(ctx, loc, v, 8, rel);
     *loc = val;
     break;
   case R_PI32V2_ABS16:
-    checkInt(ctx, loc, v, 16, rel);
+    checkIntUInt(ctx, loc, v, 16, rel);
     write16le(loc, val);
     break;
   case R_PI32V2_ABS32:
