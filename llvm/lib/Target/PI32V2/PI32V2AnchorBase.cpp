@@ -211,16 +211,21 @@ bool PI32V2AnchorBase::convert(MachineBasicBlock &B) {
     }
     MIB.cloneMemRefs(F);
     F.eraseFromParent();
-    if (First.Via)
+    if (First.Via) {
       First.Via->eraseFromParent();
-    Done.insert(MIB.getInstr());
+      First.Via = nullptr;
+      MRI->clearKillFlags(First.Base);
+    }
+    Done.insert(First.MI);
     for (unsigned J : Members) {
       MachineInstr &M = *Acc[J].MI;
       unsigned BaseIdx = Acc[J].Store ? 0 : 1;
       M.getOperand(BaseIdx).setReg(Wb);
       M.getOperand(BaseIdx + 1).setImm(Acc[J].Off - First.Off);
-      if (Acc[J].Via)
+      if (Acc[J].Via) {
         Acc[J].Via->eraseFromParent();
+        Acc[J].Via = nullptr;
+      }
       Done.insert(&M);
     }
     // (the members' kills of the base were the base's)
