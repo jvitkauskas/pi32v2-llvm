@@ -405,6 +405,26 @@ private:
   ThunkSection *tsec = nullptr;
 };
 
+// Preserve the four argument registers, rets and the incoming stack layout.
+// This costs eight transient stack bytes and requires a valid stack pointer.
+class PI32V2Thunk final : public Thunk {
+public:
+  PI32V2Thunk(Ctx &ctx, Symbol &dest) : Thunk(ctx, dest, 0) { alignment = 2; }
+  uint32_t size() override { return 12; }
+  void writeTo(uint8_t *buf) override {
+    using namespace llvm::support::endian;
+    write16le(buf, 0x0473);      // [--sp] = {rets, r3}
+    write16le(buf + 2, 0xffc3);  // r3 = target
+    write32le(buf + 4, destination.getVA(ctx));
+    write16le(buf + 8, 0x2183);  // [sp+4] = r3
+    write16le(buf + 10, 0x0453); // {pc, r3} = [sp++]
+  }
+  void addSymbols(ThunkSection &isec) override {
+    addSymbol(ctx.saver.save("__PI32V2Thunk_" + destination.getName()),
+              STT_FUNC, 0, isec);
+  }
+};
+
 // The AVR devices need thunks for R_AVR_LO8_LDI_GS/R_AVR_HI8_LDI_GS
 // when their destination is out of range [0, 0x1ffff].
 class AVRThunk : public Thunk {
@@ -1820,6 +1840,8 @@ std::unique_ptr<Thunk> elf::addThunk(Ctx &ctx, const InputSection &isec,
     return addThunkAArch64(ctx, isec, rel.type, s, a);
   case EM_ARM:
     return addThunkArm(ctx, isec, rel.type, s, a);
+  case EM_PI32V2:
+    return std::make_unique<PI32V2Thunk>(ctx, s);
   case EM_AVR:
     return addThunkAVR(ctx, rel.type, s, a);
   case EM_MIPS:
