@@ -19,9 +19,11 @@ import zipfile
 from pathlib import Path
 
 TOOLS = ["llvm-ar", "llvm-ranlib", "llvm-nm", "llvm-objdump", "llvm-objcopy", "llvm-readobj", "llvm-readelf",
-         "llvm-size", "llvm-strip", "llvm-mc", "llvm-addr2line", "llvm-symbolizer", "llvm-strings"]
+         "llvm-size", "llvm-strip", "llvm-mc", "llvm-addr2line", "llvm-symbolizer", "llvm-strings",
+         "llvm-dwarfdump"]
 TEST_TOOLS = ["llc", "opt", "llvm-mc", "FileCheck", "not", "count", "split-file", "llvm-objdump", "llvm-readobj",
-              "llvm-readelf", "llvm-nm", "llvm-objcopy", "llvm-dis", "llvm-as", "yaml2obj", "llvm-config", "clang", "lld"]
+              "llvm-readelf", "llvm-nm", "llvm-objcopy", "llvm-dis", "llvm-as", "yaml2obj", "llvm-config", "clang", "lld",
+              "llvm-dwarfdump", "llvm-symbolizer"]
 WINDOWS = sys.platform == "win32"
 EXE = ".exe" if WINDOWS else ""
 
@@ -163,7 +165,8 @@ def lit(src, build):
     run("cmake", "--build", build, "--target", *TEST_TOOLS)
     # (clang's own lit configuration needs a full default triple; the release's is pi32v2, so its few PI32V2
     # tests run in a build for the host)
-    tests = [src / "llvm" / "test" / d for d in ("CodeGen/PI32V2", "MC/PI32V2", "MC/Disassembler/PI32V2")]
+    tests = [src / "llvm" / "test" / d for d in ("CodeGen/PI32V2", "DebugInfo/PI32V2", "MC/PI32V2",
+                                               "MC/Disassembler/PI32V2")]
     tests.extend(sorted((src / "lld" / "test" / "ELF").glob("pi32v2-*.s")))
     lit_ = build / "bin" / ("llvm-lit.py" if WINDOWS else "llvm-lit")
     run(sys.executable, lit_, "-sv", *tests)
