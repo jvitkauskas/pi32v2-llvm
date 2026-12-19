@@ -62,10 +62,15 @@ void PI32V2FrameLowering::processFunctionBeforeFrameFinalized(
   // frame-pointer forms even in a tiny frame. Allow for saves and for the
   // shortest (byte) access range.
   bool FP = hasFP(MF);
+  bool IsInt = MF.getFunction().hasFnAttribute("interrupt");
   int64_t Extra = 0;
   for (int FI = MFI.getObjectIndexBegin(); FI < 0; ++FI)
-    if (!MFI.isDeadObjectIndex(FI))
-      Extra = std::max(Extra, MFI.getObjectOffset(FI));
+    if (!MFI.isDeadObjectIndex(FI)) {
+      int64_t Off = MFI.getObjectOffset(FI);
+      if (IsInt && Off >= 0)
+        Off += 8;
+      Extra = std::max(Extra, Off);
+    }
   bool NeedsScavenge = false;
   bool NeedsSecond = false;
   for (const MachineBasicBlock &MBB : MF)
@@ -105,6 +110,8 @@ void PI32V2FrameLowering::processFunctionBeforeFrameFinalized(
         NeedsScavenge = true;
       } else if (MFI.isFixedObjectIndex(FI)) {
         int64_t Off = MFI.getObjectOffset(FI);
+        if (IsInt && Off >= 0)
+          Off += 8;
         if (Off % Scale != 0)
           NeedsScavenge = true;
         Extra = std::max(Extra, Off + Disp);
