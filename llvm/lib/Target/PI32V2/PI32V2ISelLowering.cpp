@@ -78,6 +78,10 @@ PI32V2TargetLowering::PI32V2TargetLowering(const TargetMachine &TM,
   for (unsigned Op : {ISD::GlobalAddress, ISD::ExternalSymbol,
                       ISD::BlockAddress, ISD::JumpTable, ISD::ConstantPool})
     setOperationAction(Op, MVT::i32, Custom);
+  // Thread-local variables are emulated (__emutls_get_address), as JieLi's
+  // compiler makes them; there is no thread pointer.
+  setOperationAction(ISD::GlobalTLSAddress, MVT::i32, Custom);
+  setOperationAction(ISD::INTRINSIC_WO_CHAIN, MVT::Other, Custom);
 
   setOperationAction(ISD::BR_CC, MVT::i32, Legal);
   // Traps are an instruction of their own (PseudoTRAP), not a call to abort().
@@ -179,6 +183,21 @@ SDValue PI32V2TargetLowering::LowerOperation(SDValue Op,
   case ISD::JumpTable:
   case ISD::ConstantPool:
     return lowerAddress(Op, DAG);
+  case ISD::GlobalTLSAddress:
+    if (DAG.getTarget().useEmulatedTLS())
+      return LowerToTLSEmulatedModel(cast<GlobalAddressSDNode>(Op), DAG);
+    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
+        DAG.getMachineFunction().getFunction(),
+        "thread-local storage other than emulated TLS",
+        SDLoc(Op).getDebugLoc()));
+    return DAG.getPOISON(Op.getValueType());
+  case ISD::INTRINSIC_WO_CHAIN:
+    if (Op.getConstantOperandVal(0) != Intrinsic::thread_pointer)
+      return Op;
+    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
+        DAG.getMachineFunction().getFunction(), "the thread pointer",
+        SDLoc(Op).getDebugLoc()));
+    return DAG.getPOISON(Op.getValueType());
   case ISD::SELECT_CC:
     return lowerSelectCC(Op, DAG);
   case ISD::BR_JT: {
