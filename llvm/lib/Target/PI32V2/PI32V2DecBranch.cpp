@@ -43,27 +43,12 @@ private:
   const PI32V2InstrInfo *TII = nullptr;
   const TargetRegisterInfo *TRI = nullptr;
   bool convert(MachineBasicBlock &B);
-  bool flagsRead(const MachineBasicBlock &B) const;
 };
 } // namespace
 
 char PI32V2DecBranch::ID = 0;
 
 FunctionPass *llvm::createPI32V2DecBranchPass() { return new PI32V2DecBranch(); }
-
-// True if the first use of psr in B (before anything writes it) is a read.
-bool PI32V2DecBranch::flagsRead(const MachineBasicBlock &B) const {
-  for (const MachineInstr &MI : B) {
-    if (MI.isDebugInstr())
-      continue;
-    if (MI.readsRegister(PI32V2::PSR, TRI))
-      return true;
-    if (MI.modifiesRegister(PI32V2::PSR, TRI))
-      return false;
-  }
-  // flags may be read further on: only the blocks themselves are looked at
-  return false;
-}
 
 bool PI32V2DecBranch::convert(MachineBasicBlock &B) {
   MachineBasicBlock::iterator BrI = B.getFirstTerminator();
@@ -99,12 +84,10 @@ bool PI32V2DecBranch::convert(MachineBasicBlock &B) {
         MI.hasUnmodeledSideEffects() || MI.isBundle())
       return false;
   }
-  if (!Dec)
+  // DBNZ leaves PSR unchanged. A later block can consume the decrement's
+  // carry even when neither immediate successor reads it.
+  if (!Dec || !Dec->registerDefIsDead(PI32V2::PSR, TRI))
     return false;
-  // The flags the add wrote are not read after the branch
-  for (MachineBasicBlock *S : B.successors())
-    if (flagsRead(*S))
-      return false;
   BuildMI(B, BrI, Br.getDebugLoc(), TII->get(PI32V2::PseudoDBNZ), R)
       .addReg(R)
       .add(Br.getOperand(2));
