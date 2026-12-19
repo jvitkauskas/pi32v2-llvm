@@ -33,3 +33,20 @@ go:
 fail:
   ret i32 -1
 }
+
+; Duplicate predecessor edges in a returned phi must receive the same frozen
+; value (otherwise the IR verifier rejects the phi).
+; CHECK-LABEL: define {{.*}}@dup_pred(
+; CHECK: ret i32
+define i32 @dup_pred(i32 %x) {
+entry:
+  switch i32 %x, label %exit [
+    i32 0, label %exit
+    i32 1, label %a
+  ]
+a:
+  br label %exit
+exit:
+  %p = phi i32 [ undef, %entry ], [ undef, %entry ], [ 1, %a ]
+  ret i32 %p
+}
