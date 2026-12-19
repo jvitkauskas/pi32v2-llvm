@@ -438,6 +438,7 @@ void PI32V2AsmPrinter::emitBRJT(const MachineInstr *MI) {
   // the layout from here: the most bytes up to each block (a branch may grow)
   DenseMap<const MachineBasicBlock *, uint64_t> At;
   bool Seen = false;
+  bool HasAsm = false;
   uint64_t Pos = 0;
   for (const MachineBasicBlock &B : *MF) {
     if (&B == MI->getParent()) {
@@ -446,9 +447,18 @@ void PI32V2AsmPrinter::emitBRJT(const MachineInstr *MI) {
     }
     if (!Seen)
       continue;
-    At[&B] = Pos;
-    for (const MachineInstr &I : B)
+    if (B.getAlignment() > Align(2))
+      Pos += B.getAlignment().value() - 1;
+    // Inline asm may contain directives (.p2align, .space with fill, .rept)
+    // whose size getInstSizeInBytes cannot bound: fall back to a 32-bit table
+    // for any case placed after it.
+    if (!HasAsm)
+      At[&B] = Pos;
+    for (const MachineInstr &I : B) {
+      if (I.isInlineAsm())
+        HasAsm = true;
       Pos += TII.getInstSizeInBytes(I);
+    }
     Pos += 1; // alignment
   }
   uint64_t Far = 0;
