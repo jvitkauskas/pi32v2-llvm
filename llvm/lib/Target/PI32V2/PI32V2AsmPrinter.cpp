@@ -18,6 +18,7 @@
 #include "PI32V2.h"
 #include "PI32V2TargetMachine.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringMap.h"
 #include "PI32V2Subtarget.h"
 #include "PI32V2InstrInfo.h"
@@ -26,6 +27,7 @@
 #include "llvm/CodeGen/ISDOpcodes.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineJumpTableInfo.h"
+#include "llvm/IR/InlineAsm.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
@@ -425,6 +427,17 @@ void PI32V2AsmPrinter::emitSelect(const MachineInstr *MI) {
   closeIfBlock();
 }
 
+// Whether an inline asm may hold a directive: a dot that starts a word. One
+// inside a word is an instruction's (r0.l, r6.b0, 1.5). A local label counts as
+// a directive here, which only costs a larger table.
+static bool mayHoldDirective(StringRef Asm) {
+  for (size_t I = Asm.find('.'); I != StringRef::npos; I = Asm.find('.', I + 1))
+    if ((I == 0 || (!isAlnum(Asm[I - 1]) && Asm[I - 1] != '_')) &&
+        I + 1 < Asm.size() && isAlpha(Asm[I + 1]))
+      return true;
+  return false;
+}
+
 // A switch. The table follows the instruction, so the entries are the forward
 // distances of the cases: tbb (bytes) or tbh (halfwords, the index doubled),
 // target = the table's start + 2 * entry, as JieLi's compiler makes them. A
@@ -438,7 +451,7 @@ void PI32V2AsmPrinter::emitBRJT(const MachineInstr *MI) {
   // the layout from here: the most bytes up to each block (a branch may grow)
   DenseMap<const MachineBasicBlock *, uint64_t> At;
   bool Seen = false;
-  bool HasAsm = false;
+  bool Unbounded = false; // past an inline asm whose size isn't known
   uint64_t Pos = 0;
   for (const MachineBasicBlock &B : *MF) {
     if (&B == MI->getParent()) {
@@ -449,14 +462,17 @@ void PI32V2AsmPrinter::emitBRJT(const MachineInstr *MI) {
       continue;
     if (B.getAlignment() > Align(2))
       Pos += B.getAlignment().value() - 1;
-    // Inline asm may contain directives (.p2align, .space with fill, .rept)
-    // whose size getInstSizeInBytes cannot bound: fall back to a 32-bit table
-    // for any case placed after it.
-    if (!HasAsm)
+    // getInstSizeInBytes bounds an inline asm's instructions, but not what its
+    // directives (.p2align, .rept, .space with a fill) emit: the cases after
+    // one of those get a table of addresses. Should a size still be wrong (an
+    // asm macro), the assembler reports the entry that doesn't fit.
+    if (!Unbounded)
       At[&B] = Pos;
     for (const MachineInstr &I : B) {
-      if (I.isInlineAsm())
-        HasAsm = true;
+      if (I.isInlineAsm() &&
+          mayHoldDirective(
+              I.getOperand(InlineAsm::MIOp_AsmString).getSymbolName()))
+        Unbounded = true;
       Pos += TII.getInstSizeInBytes(I);
     }
     Pos += 1; // alignment
