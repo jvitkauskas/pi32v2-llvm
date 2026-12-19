@@ -58,26 +58,68 @@ void PI32V2FrameLowering::processFunctionBeforeFrameFinalized(
   if (!RS)
     return;
   // Incoming arguments can be far from the frame base even in a small
-  // frame. Allow for saves and for the shortest (byte) access range.
+  // frame, and unaligned or negative offsets cannot use the direct SP or
+  // frame-pointer forms even in a tiny frame. Allow for saves and for the
+  // shortest (byte) access range.
   bool FP = hasFP(MF);
   int64_t Extra = 0;
   for (int FI = MFI.getObjectIndexBegin(); FI < 0; ++FI)
     if (!MFI.isDeadObjectIndex(FI))
       Extra = std::max(Extra, MFI.getObjectOffset(FI));
-  if (MFI.estimateStackSize(MF) + Extra <= (FP ? 200 : 4000))
+  bool NeedsScavenge = false;
+  bool NeedsSecond = false;
+  for (const MachineBasicBlock &MBB : MF)
+    for (const MachineInstr &MI : MBB) {
+      int Scale = 0;
+      bool IsStore = false;
+      switch (MI.getOpcode()) {
+      case PI32V2::STW_FI:
+        IsStore = true;
+        [[fallthrough]];
+      case PI32V2::LDW_FI:
+        Scale = 4;
+        break;
+      case PI32V2::STH_FI:
+        IsStore = true;
+        [[fallthrough]];
+      case PI32V2::LDHU_FI:
+      case PI32V2::LDHS_FI:
+        Scale = 2;
+        break;
+      case PI32V2::STB_FI:
+        IsStore = true;
+        [[fallthrough]];
+      case PI32V2::LDBU_FI:
+      case PI32V2::LDBS_FI:
+        Scale = 1;
+        break;
+      default:
+        continue;
+      }
+      if (IsStore || MI.getOperand(0).isDead())
+        NeedsSecond = true;
+      int FI = MI.getOperand(1).getIndex();
+      int64_t Disp = MI.getOperand(2).getImm();
+      if (Disp < 0 || Disp % Scale != 0 ||
+          MFI.getObjectAlign(FI) < Align(Scale)) {
+        NeedsScavenge = true;
+      } else if (MFI.isFixedObjectIndex(FI)) {
+        int64_t Off = MFI.getObjectOffset(FI);
+        if (Off % Scale != 0)
+          NeedsScavenge = true;
+        Extra = std::max(Extra, Off + Disp);
+      } else if (Disp > MFI.getObjectSize(FI)) {
+        Extra = std::max(Extra, Disp - MFI.getObjectSize(FI));
+      }
+    }
+  if (!NeedsScavenge && MFI.estimateStackSize(MF) + Extra <= (FP ? 200 : 4000))
     return;
   RS->addScavengingFrameIndex(MFI.CreateSpillStackObject(4, Align(4)));
-  // Indexed stores need both a copy of SP and a register for the offset.
-  // With a frame pointer the base is already in a GPR.
-  if (!FP)
-    for (const MachineBasicBlock &MBB : MF)
-      for (const MachineInstr &MI : MBB)
-        if (MI.getOpcode() == PI32V2::STW_FI ||
-            MI.getOpcode() == PI32V2::STH_FI ||
-            MI.getOpcode() == PI32V2::STB_FI) {
-          RS->addScavengingFrameIndex(MFI.CreateSpillStackObject(4, Align(4)));
-          return;
-        }
+  // Indexed stores (and dead loads whose destination cannot also hold the
+  // base) need both a copy of SP and a register for the offset. With a frame
+  // pointer the base is already in a GPR.
+  if (!FP && NeedsSecond)
+    RS->addScavengingFrameIndex(MFI.CreateSpillStackObject(4, Align(4)));
 }
 
 bool PI32V2FrameLowering::hasReservedCallFrame(const MachineFunction &MF) const {

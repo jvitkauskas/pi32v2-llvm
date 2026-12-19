@@ -442,9 +442,10 @@ bool PI32V2RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
         Start = BuildMI(MBB, II, DL, TII.get(PI32V2::MOV_R_SR), Base)
                     .addReg(PI32V2::SP)->getIterator();
       }
-      Register Index = F.Store ? RS->scavengeRegisterBackwards(
-                                     PI32V2::GPRRegClass, Start, false, 0)
-                               : Val;
+      Register Index = (F.Store || Base == Val)
+                           ? RS->scavengeRegisterBackwards(PI32V2::GPRRegClass,
+                                                           Start, false, 0)
+                           : Val;
       unsigned LoadImm = isInt<16>(Offset) ? PI32V2::LI_S16 : PI32V2::LI_U32;
       BuildMI(MBB, II, DL, TII.get(LoadImm), Index).addImm(Offset);
       auto Access = BuildMI(MBB, II, DL, TII.get(F.IdxOp));
