@@ -17,7 +17,9 @@
 #include "Symbols.h"
 #include "Target.h"
 #include "llvm/BinaryFormat/ELF.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Endian.h"
+#include "llvm/Support/MathExtras.h"
 
 using namespace llvm;
 using namespace llvm::object;
@@ -27,9 +29,17 @@ using namespace lld;
 using namespace lld::elf;
 
 namespace {
+cl::opt<bool> FarCalls("pi32v2-far-thunks", cl::Hidden,
+                       cl::desc("Allow stack-using PI32V2 far call and jump thunks"));
+
 class PI32V2 final : public TargetInfo {
 public:
   PI32V2(Ctx &);
+  bool needsThunk(RelExpr expr, RelType type, const InputFile *file,
+                  uint64_t src, const Symbol &s, int64_t a) const override;
+  // Leave 512 KiB of branch reach for alignment and inserted thunks.
+  uint32_t getThunkSectionSpacing() const override { return 0x380000; }
+  bool inBranchRange(RelType type, uint64_t src, uint64_t dst) const override;
   RelExpr getRelExpr(RelType type, const Symbol &s,
                      const uint8_t *loc) const override;
   void relocate(uint8_t *loc, const Relocation &rel,
@@ -39,7 +49,26 @@ public:
 
 PI32V2::PI32V2(Ctx &ctx) : TargetInfo(ctx) {
   defaultImageBase = 0;
+  needsThunks = FarCalls;
   trapInstr = {0, 0, 0, 0}; // nop
+}
+
+bool PI32V2::inBranchRange(RelType type, uint64_t src, uint64_t dst) const {
+  // ThunkCreator also tests section ends before aligning the thunk. Use
+  // the next halfword for reach, including at the positive range limit.
+  // needsThunk and relocate still reject misaligned instruction addresses.
+  int64_t d = int64_t(int32_t(alignTo(dst, 2) - src)) - 4;
+  return type == R_PI32V2_LONG_JUMP_23M2 && isInt<23>(d);
+}
+
+bool PI32V2::needsThunk(RelExpr expr, RelType type, const InputFile *,
+                        uint64_t src, const Symbol &s, int64_t a) const {
+  // The stub uses a temporary stack slot. Restrict it to function transfers.
+  if (!FarCalls || type != R_PI32V2_LONG_JUMP_23M2 || expr != R_PC ||
+      !s.isDefined() || !s.isFunc() || a != 0 || ctx.arg.isPic)
+    return false;
+  uint64_t dst = s.getVA(ctx);
+  return !((src | dst) & 1) && !inBranchRange(type, src, dst);
 }
 
 RelExpr PI32V2::getRelExpr(RelType type, const Symbol &s,
