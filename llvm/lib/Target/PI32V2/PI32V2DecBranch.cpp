@@ -103,11 +103,15 @@ bool PI32V2DecBranch::runOnMachineFunction(MachineFunction &MF) {
   TII = ST.getInstrInfo();
   TRI = ST.getRegisterInfo();
   // the offset is 16 bits, and dbnz has no inverse to jump over a goto with:
-  // leave out functions that might not fit
+  // leave out functions that might not fit, the padding before aligned blocks
+  // included
   uint64_t Size = 0;
-  for (const MachineBasicBlock &B : MF)
+  for (const MachineBasicBlock &B : MF) {
+    if (B.getAlignment() > Align(2))
+      Size += B.getAlignment().value() - 1;
     for (const MachineInstr &MI : B)
       Size += TII->getInstSizeInBytes(MI);
+  }
   if (Size >= 60000)
     return false;
   bool Changed = false;
