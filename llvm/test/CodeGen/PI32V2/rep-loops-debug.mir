@@ -1,0 +1,68 @@
+# RUN: llc -mtriple=pi32v2 -mcpu=r3 -start-after=block-placement -pi32v2-rep-loops -verify-machineinstrs %s -o - | FileCheck %s
+# Debug values after the initializer and inside the loop must
+# neither inhibit the fold nor advertise the eliminated counter in r0.
+# CHECK-LABEL: debug_loop:
+# CHECK: counter <- undef
+# CHECK: rep 32 {
+# CHECK: r1 = r1 + 3
+# CHECK: counter <- undef
+# CHECK-NOT: goto
+# CHECK: }
+# CHECK: rts
+--- |
+  define void @debug_loop() !dbg !4 { ret void }
+  define void @handler() "interrupt" { ret void }
+  !llvm.dbg.cu = !{!0}
+  !llvm.module.flags = !{!3}
+  !0 = distinct !DICompileUnit(language: DW_LANG_C, file: !1, producer: "test", isOptimized: true, runtimeVersion: 0, emissionKind: FullDebug)
+  !1 = !DIFile(filename: "loop.c", directory: "/")
+  !2 = !DISubroutineType(types: !{})
+  !3 = !{i32 2, !"Debug Info Version", i32 3}
+  !4 = distinct !DISubprogram(name: "debug_loop", scope: !1, file: !1, line: 1, type: !2, spFlags: DISPFlagDefinition, unit: !0)
+  !5 = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)
+  !6 = !DILocalVariable(name: "counter", scope: !4, file: !1, line: 1, type: !5)
+  !7 = !DILocation(line: 1, column: 1, scope: !4)
+...
+---
+name: debug_loop
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1
+    $r0 = LI_S16 32
+    DBG_VALUE $r0, $noreg, !6, !DIExpression(), debug-location !7
+
+  bb.1:
+    liveins: $r0, $r1
+    DBG_VALUE $r0, $noreg, !6, !DIExpression(), debug-location !7
+    $r1 = ADD_S14_RRI $r1, 3, implicit-def dead $psr
+    DBG_VALUE $r0, $noreg, !6, !DIExpression(), debug-location !7
+    $r0 = ADD_S14_RRI $r0, -1, implicit-def dead $psr
+    BNE_RI $r0, 0, %bb.1
+
+  bb.2:
+    liveins: $r1
+    PseudoRET implicit $rets, implicit $r1
+...
+
+# CHECK-LABEL: handler:
+# CHECK-NOT: rep
+# CHECK: if (--
+---
+name: handler
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1
+    $r0 = LI_S16 32
+
+  bb.1:
+    liveins: $r0, $r1
+    $r1 = ADD_S14_RRI $r1, 3, implicit-def dead $psr
+    $r0 = ADD_S14_RRI $r0, -1, implicit-def dead $psr
+    BNE_RI $r0, 0, %bb.1
+
+  bb.2:
+    liveins: $r1
+    PseudoRET implicit $rets, implicit $r1
+...
