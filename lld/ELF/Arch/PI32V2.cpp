@@ -19,6 +19,7 @@
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Endian.h"
+#include "llvm/Support/MathExtras.h"
 
 using namespace llvm;
 using namespace llvm::object;
@@ -53,9 +54,11 @@ PI32V2::PI32V2(Ctx &ctx) : TargetInfo(ctx) {
 }
 
 bool PI32V2::inBranchRange(RelType type, uint64_t src, uint64_t dst) const {
-  // Like relocate(), measure signed halfwords from the end of the instruction.
-  int64_t d = int64_t(int32_t(dst - src)) - 4;
-  return type == R_PI32V2_LONG_JUMP_23M2 && !(d & 1) && isInt<23>(d);
+  // ThunkCreator also tests section ends before aligning the thunk. Use
+  // the next halfword for reach, including at the positive range limit.
+  // needsThunk and relocate still reject misaligned instruction addresses.
+  int64_t d = int64_t(int32_t(alignTo(dst, 2) - src)) - 4;
+  return type == R_PI32V2_LONG_JUMP_23M2 && isInt<23>(d);
 }
 
 bool PI32V2::needsThunk(RelExpr expr, RelType type, const InputFile *,

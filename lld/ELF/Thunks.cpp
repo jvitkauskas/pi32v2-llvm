@@ -410,6 +410,13 @@ private:
 class PI32V2Thunk final : public Thunk {
 public:
   PI32V2Thunk(Ctx &ctx, Symbol &dest) : Thunk(ctx, dest, 0) { alignment = 2; }
+  bool isCompatibleWith(const InputSection &isec,
+                        const Relocation &) const override {
+    // RAM may not yet be populated at startup, and flash may be busy during
+    // programming. Keep each stub in the same output section as its callers.
+    return isec.getOutputSection() ==
+           getThunkTargetSym()->section->getOutputSection();
+  }
   uint32_t size() override { return 12; }
   void writeTo(uint8_t *buf) override {
     using namespace llvm::support::endian;

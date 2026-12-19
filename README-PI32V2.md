@@ -36,9 +36,12 @@ Both are off unless given, so code built without them is as it was. With `clang`
 
 For static firmware with code regions more than 4 MiB apart, pass `-mllvm -pi32v2-far-thunks` to
 `ld.lld` (or `-Wl,-mllvm,-pi32v2-far-thunks` through Clang). An out-of-range direct call or jump
-to the start of a defined function can then go through a 12-byte stub. Nearby transfers stay direct.
+to the start of a defined function can then go through a 12-byte stub in the caller's output
+section. Calls in that section can share a reachable stub. Nearby transfers stay direct.
+Conditional branches, transfers with nonzero addends and plain addresses supplied by linker
+scripts or `--defsym` remain subject to their usual range limits.
 
-Enable this only if every such transfer has an initialized stack with eight spare bytes. The stub
+Enable this only with a 4-byte-aligned, initialized stack and eight spare bytes. The stub
 restores the stack and preserves the arguments and return address before entering the function.
 Ensure the stub and its destination are executable at the time of the transfer, especially during
 flash programming. By default an out-of-range transfer remains a link error.
