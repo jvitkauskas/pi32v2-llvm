@@ -147,6 +147,19 @@ public:
   Register
   getExceptionSelectorRegister(const Constant *PersonalityFn) const override;
 
+  // Operations with no __sync_* runtime helper expand to a cmpxchg loop.
+  AtomicExpansionKind
+  shouldExpandAtomicRMWInIR(const AtomicRMWInst *AI) const override {
+    switch (AI->getOperation()) {
+    case AtomicRMWInst::UIncWrap:
+    case AtomicRMWInst::UDecWrap:
+    case AtomicRMWInst::USubCond:
+    case AtomicRMWInst::USubSat:
+      return AtomicExpansionKind::CmpXChg;
+    default:
+      return TargetLoweringBase::shouldExpandAtomicRMWInIR(AI);
+    }
+  }
 
 private:
   SDValue lowerCopyToPair(SDValue Op, SelectionDAG &DAG) const;
