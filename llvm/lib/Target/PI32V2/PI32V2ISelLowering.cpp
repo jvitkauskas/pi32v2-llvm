@@ -705,10 +705,21 @@ SDValue PI32V2TargetLowering::LowerCall(CallLoweringInfo &CLI,
       for (const Value *A : CLI.CB->args()) {
         if (!A->getType()->isPointerTy())
           continue;
-        const Value *O = getUnderlyingObject(A);
-        while (auto *Fr = dyn_cast<FreezeInst>(O))
-          O = getUnderlyingObject(Fr->getOperand(0));
-        Ok &= !isa<AllocaInst>(O);
+        SmallVector<const Value *, 4> Work = {A};
+        SmallPtrSet<const Value *, 8> Seen;
+        while (!Work.empty() && Ok) {
+          SmallVector<const Value *, 4> Objs;
+          getUnderlyingObjects(Work.pop_back_val(), Objs);
+          for (const Value *O : Objs) {
+            if (!Seen.insert(O).second)
+              continue;
+            if (auto *Fr = dyn_cast<FreezeInst>(O))
+              Work.push_back(Fr->getOperand(0));
+            else if (isa<AllocaInst>(O) || isa<SelectInst>(O) ||
+                     isa<PHINode>(O))
+              Ok = false;
+          }
+        }
       }
     // Calls with no IR call (libcalls) are checked in the DAG, through
     // constant offsets, that rounding ((sp + 15) & ~15) and freeze.
