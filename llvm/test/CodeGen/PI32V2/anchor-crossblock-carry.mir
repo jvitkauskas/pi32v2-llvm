@@ -1,0 +1,45 @@
+# RUN: llc -mtriple=pi32v2 -mcpu=r3 -start-after=finalize-isel -stop-after=register-coalescer -verify-machineinstrs %s -o - | FileCheck %s
+#
+# PI32V2AnchorBase must not hoist an anchor add into a dominating block when
+# PSR is live out of that block into a successor (e.g. across a branch before
+# ADDC_RRR).
+--- |
+  define i32 @anc_carry(ptr %p, i32 %a, i32 %b, i32 %c) { ret i32 0 }
+...
+---
+name: anc_carry
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r0, $r1, $r2, $r3
+    successors: %bb.1, %bb.2
+    ; CHECK-LABEL: name: anc_carry
+    ; CHECK: bb.0:
+    ; CHECK-NOT: ADD_S14_RRI
+    ; CHECK: BEQ_RI
+    ; CHECK: bb.1:
+    ; CHECK: ADD_S14_RRI
+    ; CHECK: bb.2:
+    ; CHECK: ADDC_RRR
+    ; CHECK: ADD_S14_RRI
+    %0:gpr = COPY $r0
+    %1:gpr = COPY $r1
+    %2:gpr = COPY $r2
+    %3:gpr = COPY $r3
+    %lo:gpr = ADD_RRR_L %1, %2, implicit-def $psr
+    BEQ_RI %3, 0, %bb.2
+  bb.1:
+    liveins: $psr
+    %a1:gpr = ADD_S14_RRI %0, 400, implicit-def dead $psr
+    %v1:gpr = LD_W_L %a1, 0
+    $r0 = COPY %v1
+    PseudoRET implicit $r0
+  bb.2:
+    liveins: $psr
+    %hi:gpr = ADDC_RRR %3, %3, implicit-def dead $psr, implicit $psr
+    %a2:gpr = ADD_S14_RRI %0, 404, implicit-def dead $psr
+    %v2:gpr = LD_W_L %a2, 0
+    %s:gpr = ADD_RRR_L %hi, %v2, implicit-def dead $psr
+    $r0 = COPY %s
+    PseudoRET implicit $r0
+...

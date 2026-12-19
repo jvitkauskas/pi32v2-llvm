@@ -285,6 +285,9 @@ static bool psrLiveAt(MachineBasicBlock::iterator I, MachineBasicBlock &B) {
     if (I->modifiesRegister(PI32V2::PSR, nullptr))
       return false;
   }
+  for (MachineBasicBlock *S : B.successors())
+    if (S->isLiveIn(PI32V2::PSR))
+      return true;
   return false;
 }
 
