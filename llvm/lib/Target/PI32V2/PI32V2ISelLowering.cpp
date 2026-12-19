@@ -198,6 +198,17 @@ SDValue PI32V2TargetLowering::LowerOperation(SDValue Op,
         DAG.getMachineFunction().getFunction(), "the thread pointer",
         SDLoc(Op).getDebugLoc()));
     return DAG.getPOISON(Op.getValueType());
+  // Custom for their 64-bit results only (ReplaceNodeResults). A word shift
+  // with a 64-bit amount, from splitting a wider one, gets here too: the
+  // generic expansion of the amount.
+  case ISD::SHL:
+  case ISD::SRL:
+  case ISD::SRA:
+  case ISD::UDIV:
+  case ISD::SDIV:
+  case ISD::UREM:
+  case ISD::SREM:
+    return SDValue();
   case ISD::SELECT_CC:
     return lowerSelectCC(Op, DAG);
   case ISD::BR_JT: {
