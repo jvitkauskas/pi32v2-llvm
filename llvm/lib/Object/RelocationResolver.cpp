@@ -541,6 +541,28 @@ static uint64_t resolveCSKY(uint64_t Type, uint64_t Offset, uint64_t S,
   }
 }
 
+static bool supportsPI32V2(uint64_t Type) {
+  switch (Type) {
+  case ELF::R_PI32V2_NONE:
+  case ELF::R_PI32V2_ABS32:
+    return true;
+  default:
+    return false;
+  }
+}
+
+static uint64_t resolvePI32V2(uint64_t Type, uint64_t /*Offset*/, uint64_t S,
+                              uint64_t LocData, int64_t Addend) {
+  switch (Type) {
+  case ELF::R_PI32V2_NONE:
+    return LocData;
+  case ELF::R_PI32V2_ABS32:
+    return (S + Addend) & 0xFFFFFFFF;
+  default:
+    llvm_unreachable("Invalid relocation type");
+  }
+}
+
 static bool supportsLoongArch(uint64_t Type) {
   switch (Type) {
   case ELF::R_LARCH_NONE:
@@ -883,6 +905,8 @@ getRelocationResolver(const ObjectFile &Obj) {
       return {supportsRISCV, resolveRISCV};
     case Triple::csky:
       return {supportsCSKY, resolveCSKY};
+    case Triple::pi32v2:
+      return {supportsPI32V2, resolvePI32V2};
     default:
       if (isAMDGPU(Obj))
         return {supportsAmdgpu, resolveAmdgpu};
