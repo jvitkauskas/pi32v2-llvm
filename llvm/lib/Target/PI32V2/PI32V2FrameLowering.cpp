@@ -19,6 +19,7 @@
 #include "PI32V2InstrInfo.h"
 #include "PI32V2MachineFunctionInfo.h"
 #include "PI32V2Subtarget.h"
+#include "llvm/ADT/bit.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
@@ -62,15 +63,10 @@ void PI32V2FrameLowering::processFunctionBeforeFrameFinalized(
   // frame-pointer forms even in a tiny frame. Allow for saves and for the
   // shortest (byte) access range.
   bool FP = hasFP(MF);
-  bool IsInt = MF.getFunction().hasFnAttribute("interrupt");
   int64_t Extra = 0;
   for (int FI = MFI.getObjectIndexBegin(); FI < 0; ++FI)
-    if (!MFI.isDeadObjectIndex(FI)) {
-      int64_t Off = MFI.getObjectOffset(FI);
-      if (IsInt && Off >= 0)
-        Off += 8;
-      Extra = std::max(Extra, Off);
-    }
+    if (!MFI.isDeadObjectIndex(FI))
+      Extra = std::max(Extra, getObjectOffset(MF, FI));
   bool NeedsScavenge = false;
   bool NeedsSecond = false;
   for (const MachineBasicBlock &MBB : MF)
@@ -109,9 +105,7 @@ void PI32V2FrameLowering::processFunctionBeforeFrameFinalized(
           MFI.getObjectAlign(FI) < Align(Scale)) {
         NeedsScavenge = true;
       } else if (MFI.isFixedObjectIndex(FI)) {
-        int64_t Off = MFI.getObjectOffset(FI);
-        if (IsInt && Off >= 0)
-          Off += 8;
+        int64_t Off = getObjectOffset(MF, FI);
         if (Off % Scale != 0)
           NeedsScavenge = true;
         Extra = std::max(Extra, Off + Disp);
@@ -144,6 +138,26 @@ static bool isInterrupt(const MachineFunction &MF) {
 // An interrupt handler's {psr, reti} (special registers 5 and 0), pushed
 // first and popped last, as JieLi's compiler does (docs/ABI.md section 7.1).
 static constexpr unsigned InterruptSRMask = (1u << 5) | (1u << 0);
+
+// getStackSize leaves that push out, so the stack arguments, above it, are
+// further away than the frame says.
+int64_t PI32V2FrameLowering::getObjectOffset(const MachineFunction &MF,
+                                             int FI) {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  int64_t Off = MFI.getObjectOffset(FI);
+  if (isInterrupt(MF) && MFI.isFixedObjectIndex(FI) && Off >= 0)
+    Off += 4 * llvm::popcount(InterruptSRMask);
+  return Off;
+}
+
+// Where a variable is, for the debug information.
+StackOffset
+PI32V2FrameLowering::getFrameIndexReference(const MachineFunction &MF, int FI,
+                                            Register &FrameReg) const {
+  FrameReg = STI.getRegisterInfo()->getFrameRegister(MF);
+  return StackOffset::getFixed(getObjectOffset(MF, FI) +
+                               MF.getFrameInfo().getStackSize());
+}
 
 static unsigned varArgsBytes(const MachineFunction &MF) {
   return MF.getInfo<PI32V2MachineFunctionInfo>()->getVarArgsSaveSize();

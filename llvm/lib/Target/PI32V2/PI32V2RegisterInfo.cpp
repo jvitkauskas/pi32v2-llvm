@@ -9,6 +9,7 @@
 #include "PI32V2RegisterInfo.h"
 #include "MCTargetDesc/PI32V2BaseInfo.h"
 #include "MCTargetDesc/PI32V2MCTargetDesc.h"
+#include "PI32V2FrameLowering.h"
 #include "PI32V2InstrInfo.h"
 #include "PI32V2MachineFunctionInfo.h"
 #include "PI32V2Subtarget.h"
@@ -299,12 +300,7 @@ bool PI32V2RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   DebugLoc DL = MI.getDebugLoc();
 
   int FI = MI.getOperand(FIOperandNum).getIndex();
-  int64_t BaseOff = MFI.getObjectOffset(FI);
-  // Interrupt handlers push {psr, reti} (8 bytes) at entry above the saved
-  // GPRs, shifting caller-passed incoming stack slots by 8 bytes.
-  if (MF.getFunction().hasFnAttribute("interrupt") &&
-      MFI.isFixedObjectIndex(FI) && BaseOff >= 0)
-    BaseOff += 8;
+  int64_t BaseOff = PI32V2FrameLowering::getObjectOffset(MF, FI);
   int64_t Offset = BaseOff + MFI.getStackSize() + SPAdj +
                    MI.getOperand(FIOperandNum + 1).getImm();
   bool FP = getFrameRegister(MF) == PI32V2::R7;
