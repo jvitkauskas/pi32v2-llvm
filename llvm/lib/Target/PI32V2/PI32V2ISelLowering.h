@@ -141,6 +141,13 @@ public:
   getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
                                StringRef Constraint, MVT VT) const override;
 
+  // Landing-pad exception pointer and selector arrive in r0 and r1.
+  Register
+  getExceptionPointerRegister(const Constant *PersonalityFn) const override;
+  Register
+  getExceptionSelectorRegister(const Constant *PersonalityFn) const override;
+
+
 private:
   SDValue lowerCopyToPair(SDValue Op, SelectionDAG &DAG) const;
   void expandCopyFromPair(SDNode *N, SmallVectorImpl<SDValue> &Results,

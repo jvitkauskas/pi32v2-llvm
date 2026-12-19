@@ -1065,3 +1065,13 @@ unsigned PI32V2::branchWithImm(unsigned Br) {
   }
 }
 
+Register PI32V2TargetLowering::getExceptionPointerRegister(
+    const Constant *) const {
+  return PI32V2::R0;
+}
+
+Register PI32V2TargetLowering::getExceptionSelectorRegister(
+    const Constant *) const {
+  return PI32V2::R1;
+}
+
