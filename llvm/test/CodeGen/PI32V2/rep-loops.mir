@@ -1,0 +1,243 @@
+# RUN: llc -mtriple=pi32v2 -mcpu=r3 -start-after=block-placement -pi32v2-rep-loops -verify-machineinstrs %s -o - | FileCheck %s
+
+# Exercise the largest encodable count.
+# CHECK-LABEL: max_count:
+# CHECK: rep 32 {
+# CHECK: }
+# CHECK-NOT: goto
+---
+name: max_count
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1
+    $r0 = LI_S16 32
+
+  bb.1:
+    liveins: $r0, $r1
+    $r1 = ADD_S14_RRI $r1, 3, implicit-def dead $psr
+    $r0 = ADD_S14_RRI $r0, -1, implicit-def dead $psr
+    BNE_RI $r0, 0, %bb.1
+
+  bb.2:
+    liveins: $r1
+    PseudoRET implicit $rets, implicit $r1
+...
+
+# CHECK-LABEL: too_many:
+# CHECK-NOT: rep
+# CHECK: if (--
+---
+name: too_many
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1
+    $r0 = LI_S16 33
+
+  bb.1:
+    liveins: $r0, $r1
+    $r1 = ADD_S14_RRI $r1, 3, implicit-def dead $psr
+    $r0 = ADD_S14_RRI $r0, -1, implicit-def dead $psr
+    BNE_RI $r0, 0, %bb.1
+
+  bb.2:
+    liveins: $r1
+    PseudoRET implicit $rets, implicit $r1
+...
+
+# CHECK-LABEL: counter_used:
+# CHECK-NOT: rep
+# CHECK: if (--
+---
+name: counter_used
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1
+    $r0 = LI_S16 32
+
+  bb.1:
+    liveins: $r0, $r1
+    $r1 = ADD_S14_RRI $r0, 3, implicit-def dead $psr
+    $r0 = ADD_S14_RRI $r0, -1, implicit-def dead $psr
+    BNE_RI $r0, 0, %bb.1
+
+  bb.2:
+    liveins: $r1
+    PseudoRET implicit $rets, implicit $r1
+...
+
+# CHECK-LABEL: counter_live_out:
+# CHECK-NOT: rep
+# CHECK: if (--
+---
+name: counter_live_out
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1
+    $r0 = LI_S16 32
+
+  bb.1:
+    liveins: $r0, $r1
+    $r1 = ADD_S14_RRI $r1, 3, implicit-def dead $psr
+    $r0 = ADD_S14_RRI $r0, -1, implicit-def dead $psr
+    BNE_RI $r0, 0, %bb.1
+
+  bb.2:
+    liveins: $r0
+    PseudoRET implicit $rets, implicit $r0
+...
+
+# CHECK-LABEL: volatile_load:
+# CHECK-NOT: rep
+# CHECK: if (--
+---
+name: volatile_load
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1
+    $r0 = LI_S16 32
+
+  bb.1:
+    liveins: $r0, $r1
+    $r2, $r1 = LDW_POST $r1, 4 :: (volatile load (s32))
+    $r0 = ADD_S14_RRI $r0, -1, implicit-def dead $psr
+    BNE_RI $r0, 0, %bb.1
+
+  bb.2:
+    liveins: $r1
+    PseudoRET implicit $rets, implicit $r1
+...
+
+# CHECK-LABEL: too_large:
+# CHECK-NOT: rep
+# CHECK: if (--
+---
+name: too_large
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1
+    $r0 = LI_S16 32
+
+  bb.1:
+    liveins: $r0, $r1
+    $r1 = ADD_S14_RRI $r1, 5000, implicit-def dead $psr
+    $r1 = ADD_S14_RRI $r1, 5000, implicit-def dead $psr
+    $r1 = ADD_S14_RRI $r1, 5000, implicit-def dead $psr
+    $r1 = ADD_S14_RRI $r1, 5000, implicit-def dead $psr
+    $r1 = ADD_S14_RRI $r1, 5000, implicit-def dead $psr
+    $r1 = ADD_S14_RRI $r1, 5000, implicit-def dead $psr
+    $r1 = ADD_S14_RRI $r1, 5000, implicit-def dead $psr
+    $r1 = ADD_S14_RRI $r1, 5000, implicit-def dead $psr
+    $r1 = ADD_S14_RRI $r1, 5000, implicit-def dead $psr
+    $r0 = ADD_S14_RRI $r0, -1, implicit-def dead $psr
+    BNE_RI $r0, 0, %bb.1
+
+  bb.2:
+    liveins: $r1
+    PseudoRET implicit $rets, implicit $r1
+...
+
+# CHECK-LABEL: unknown_load:
+# CHECK-NOT: rep
+# CHECK: if (--
+---
+name: unknown_load
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1
+    $r0 = LI_S16 32
+
+  bb.1:
+    liveins: $r0, $r1
+    $r2, $r1 = LDW_POST $r1, 4
+    $r0 = ADD_S14_RRI $r0, -1, implicit-def dead $psr
+    BNE_RI $r0, 0, %bb.1
+
+  bb.2:
+    liveins: $r1
+    PseudoRET implicit $rets, implicit $r1
+...
+
+# CHECK-LABEL: atomic_load:
+# CHECK-NOT: rep
+# CHECK: if (--
+---
+name: atomic_load
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1
+    $r0 = LI_S16 32
+
+  bb.1:
+    liveins: $r0, $r1
+    $r2, $r1 = LDW_POST $r1, 4 :: (load monotonic (s32))
+    $r0 = ADD_S14_RRI $r0, -1, implicit-def dead $psr
+    BNE_RI $r0, 0, %bb.1
+
+  bb.2:
+    liveins: $r1
+    PseudoRET implicit $rets, implicit $r1
+...
+
+# Two iterations of the largest encodable body.
+# CHECK-LABEL: full_body:
+# CHECK: rep 2 {
+# CHECK-COUNT-8: + 5000
+# CHECK: }
+---
+name: full_body
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1
+    $r0 = LI_S16 2
+
+  bb.1:
+    liveins: $r0, $r1
+    $r1 = ADD_S14_RRI $r1, 5000, implicit-def dead $psr
+    $r1 = ADD_S14_RRI $r1, 5000, implicit-def dead $psr
+    $r1 = ADD_S14_RRI $r1, 5000, implicit-def dead $psr
+    $r1 = ADD_S14_RRI $r1, 5000, implicit-def dead $psr
+    $r1 = ADD_S14_RRI $r1, 5000, implicit-def dead $psr
+    $r1 = ADD_S14_RRI $r1, 5000, implicit-def dead $psr
+    $r1 = ADD_S14_RRI $r1, 5000, implicit-def dead $psr
+    $r1 = ADD_S14_RRI $r1, 5000, implicit-def dead $psr
+    $r0 = ADD_S14_RRI $r0, -1, implicit-def dead $psr
+    BNE_RI $r0, 0, %bb.1
+
+  bb.2:
+    liveins: $r1
+    PseudoRET implicit $rets, implicit $r1
+...
+
+# The initializer is part of an if block.
+# CHECK-LABEL: predicated:
+# CHECK-NOT: rep
+# CHECK: if (--
+---
+name: predicated
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1
+    $r0 = LI_S16 3
+    IF_EQ_RI_S12 $r1, 0, 1, 0
+    $r0 = LI_S16 32
+
+  bb.1:
+    liveins: $r0, $r1
+    $r1 = ADD_S14_RRI $r1, 3, implicit-def dead $psr
+    $r0 = ADD_S14_RRI $r0, -1, implicit-def dead $psr
+    BNE_RI $r0, 0, %bb.1
+
+  bb.2:
+    liveins: $r1
+    PseudoRET implicit $rets, implicit $r1
+...

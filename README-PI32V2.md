@@ -20,6 +20,20 @@ That repository also has the documentation: the backend's status and how it is c
 toolchain ([docs/TOOLCHAIN.md](https://github.com/jvitkauskas/pi32v2-isa/blob/main/docs/TOOLCHAIN.md)), the ISA,
 the ABI and the hardware results.
 
+## Short hardware loops
+
+Pass `-mllvm -pi32v2-rep-loops` to Clang to try `rep` on short counted loops. It replaces a
+counter initializer immediately before the loop and a decrement branch. The loop must have
+a single block, run 2–32 times, fit in 32 bytes after compression and have no other use of
+the counter. Loops already unrolled by the optimizer stay unrolled.
+
+This is off by default because a repeated block can delay interrupts. The compiler skips
+interrupt handlers, but the option also affects ordinary functions they call. On an FM-1,
+a ten-iteration FIR in SRAM added about 1 µs to the maximum observed timer interrupt delay.
+The byte and iteration limits do not bound elapsed time. Divides and slow memory accesses
+can delay interrupts much longer. Measure with the intended code and data placement before
+enabling this in a latency-sensitive application.
+
 ## Options for smaller code
 
 Both are off unless given, so code built without them is as it was. With `clang` they follow `-mllvm`, with `ld.lld`

@@ -42,6 +42,10 @@ using namespace llvm;
 
 #define DEBUG_TYPE "asm-printer"
 
+static cl::opt<bool> RepLoops(
+    "pi32v2-rep-loops", cl::Hidden,
+    cl::desc("PI32V2: use rep for short fixed-trip loops (may delay interrupts)"));
+
 static cl::opt<bool> NoCompress(
     "pi32v2-no-compress", cl::Hidden,
     cl::desc("PI32V2: keep the general forms instead of the shorter ones"));
@@ -59,6 +63,7 @@ public:
       : AsmPrinter(TM, std::move(Streamer), ID) {}
 
   StringRef getPassName() const override { return "PI32V2 Assembly Printer"; }
+  void SetupMachineFunction(MachineFunction &MF) override;
   void emitInstruction(const MachineInstr *MI) override;
   bool PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
                        const char *ExtraCode, raw_ostream &OS) override;
@@ -66,6 +71,13 @@ public:
 private:
   // The instructions still to come in the open if block's parts.
   unsigned IfThen = 0, IfElse = 0;
+  struct Repeat {
+    const MachineInstr *Init, *Begin, *End;
+    unsigned Bytes, Count;
+  };
+  SmallVector<Repeat, 2> Repeats;
+  void tryRepeat(MachineBasicBlock &Pre);
+  void emitRepeat(unsigned Bytes, unsigned Count);
   void emitOne(const MachineInstr *MI);
   bool lowerPlain(const MachineInstr *MI, MCInst &Inst);
   unsigned parallelTwin(const MCInst &A, const MachineInstr *MI);
@@ -168,8 +180,147 @@ void PI32V2AsmPrinter::closeIfBlock() {
     OutStreamer->emitRawText("\t}");
 }
 
+void PI32V2AsmPrinter::SetupMachineFunction(MachineFunction &Fn) {
+  AsmPrinter::SetupMachineFunction(Fn);
+  Repeats.clear();
+  if (RepLoops && Fn.getRegInfo().tracksLiveness() &&
+      !Fn.getFunction().hasFnAttribute("interrupt"))
+    for (MachineBasicBlock &Pre : llvm::reverse(Fn))
+      tryRepeat(Pre);
+}
+
+// Fold a fallthrough LI and a single-block DBNZ loop. REP encodes the final
+// byte count, so measure here after post-increment lowering and compression.
+// Parallel twins have the same size. Emit the header at the first instruction
+// of the loop so any alignment padding precedes it and is never repeated.
+void PI32V2AsmPrinter::tryRepeat(MachineBasicBlock &Pre) {
+  if (Pre.isEndSection() || Pre.succ_size() != 1)
+    return;
+  auto Init = Pre.getLastNonDebugInstr(/*SkipPseudoOp=*/false);
+  if (Init == Pre.end() || Init->getOpcode() != PI32V2::LI_S16 ||
+      Init->isBundled() || Init->getFlag(MachineInstr::FrameSetup) ||
+      Init->getFlag(MachineInstr::FrameDestroy) || !Init->getOperand(1).isImm())
+    return;
+  int64_t N = Init->getOperand(1).getImm();
+  MachineBasicBlock *Body = Pre.getNextNode();
+  if (N < 2 || N > 32 || !Body || !Pre.isSuccessor(Body) ||
+      Body->hasAddressTaken() || Body->isMachineBlockAddressTaken() ||
+      Body->isEHPad() || Body->isInlineAsmBrIndirectTarget() ||
+      Body->isBeginSection() || Body->pred_size() != 2 ||
+      Body->succ_size() != 2 || !Body->isSuccessor(Body))
+    return;
+  const MachineBasicBlock *Exit = Body->getNextNode();
+  if (!Exit || !Body->isSuccessor(Exit))
+    return;
+  auto Br = Body->getLastNonDebugInstr(/*SkipPseudoOp=*/false);
+  MCRegister R = Init->getOperand(0).getReg().asMCReg();
+  if (Br == Body->end() || Br->getOpcode() != PI32V2::PseudoDBNZ ||
+      Br->isBundled() || Br->getOperand(0).getReg() != R ||
+      Br->getOperand(1).getReg() != R || Br->getOperand(2).getMBB() != Body)
+    return;
+  // REP leaves the old register value intact, whereas DBNZ exits with zero.
+  const auto *TRI = MF->getSubtarget().getRegisterInfo();
+  for (const auto &Live : Exit->liveins())
+    if (TRI->regsOverlap(Live.PhysReg, R))
+      return;
+  unsigned Bytes = 0;
+  const auto *TII = MF->getSubtarget().getInstrInfo();
+  for (const MachineInstr &I : *Body) {
+    if (&I == &*Br)
+      break;
+    if (I.isDebugInstr())
+      continue;
+    // Some arithmetic and writeback forms are conservatively marked as
+    // having side effects. Allow those explicitly, still checking memory.
+    unsigned Skip;
+    bool Known = PI32V2InstrInfo::postIncForm(I.getOpcode(), Skip) ||
+                 I.getOpcode() == PI32V2::MADD_F_RRR ||
+                 I.getOpcode() == PI32V2::ADD_F_RRR ||
+                 I.getOpcode() == PI32V2::MUL_F_RRR;
+    if (I.isMetaInstruction() || I.isBundled() || I.isTerminator() ||
+        I.isCall() || I.isInlineAsm() || I.isBranch() || I.isReturn() ||
+        (!Known && I.hasUnmodeledSideEffects()) ||
+        I.readsRegister(R, TRI) || I.modifiesRegister(R, TRI) ||
+        PI32V2::isIfOpener(I.getOpcode()) ||
+        I.getFlag(MachineInstr::FrameSetup) ||
+        I.getFlag(MachineInstr::FrameDestroy))
+      return;
+    for (const auto &MO : I.operands())
+      if (!MO.isReg() && !MO.isImm())
+        return;
+    // Without memory metadata we cannot rule out volatile or atomic accesses.
+    if (I.mayLoadOrStore() && I.memoperands_empty())
+      return;
+    for (const auto *M : I.memoperands())
+      if (M->isVolatile() || M->isAtomic())
+        return;
+    MCInst Inst;
+    if (!lowerPlain(&I, Inst))
+      return;
+    unsigned Size = TII->get(Inst.getOpcode()).getSize();
+    if ((Size != 2 && Size != 4) || Bytes + Size > 32)
+      return;
+    Bytes += Size;
+  }
+  if (!Bytes)
+    return;
+  // An if block can end in a conditional initializer. Check this before
+  // changing debug locations. Each arm counts instructions, not bytes.
+  unsigned After = 0;
+  for (const MachineInstr &I : llvm::reverse(Pre)) {
+    if (I.isDebugInstr())
+      continue;
+    if (PI32V2::isIfOpener(I.getOpcode())) {
+      if (I.getOperand(2).getImm() + I.getOperand(3).getImm() >= After)
+        return;
+      break;
+    }
+    ++After;
+  }
+  auto Begin = Body->getFirstNonDebugInstr(/*SkipPseudoOp=*/false);
+  Repeats.push_back({&*Init, &*Begin, &*Br, Bytes, unsigned(N)});
+
+  // The hardware counter has no GPR location. Invalidate descriptions of
+  // the eliminated register before the debug handlers collect locations.
+  auto DropCounter = [&](MachineInstr &MI) {
+    if (MI.isDebugValue() && MI.readsRegister(R, TRI))
+      MI.setDebugValueUndef();
+  };
+  for (auto I = std::next(Init); I != Pre.end(); ++I)
+    DropCounter(*I);
+  for (MachineInstr &I : *Body)
+    DropCounter(I);
+}
+
+void PI32V2AsmPrinter::emitRepeat(unsigned Bytes, unsigned Count) {
+  if (OutStreamer->hasRawTextSupport()) {
+    OutStreamer->emitRawText(Twine("\trep ") + Twine(Count) + " {");
+    return;
+  }
+  MCInst Inst;
+  Inst.setOpcode(PI32V2::REP_I);
+  Inst.addOperand(MCOperand::createImm(Bytes));
+  Inst.addOperand(MCOperand::createImm(Count));
+  EmitToStreamer(*OutStreamer, Inst);
+}
+
 void PI32V2AsmPrinter::emitInstruction(const MachineInstr *MI) {
   unsigned Opc = MI->getOpcode();
+  if (!Repeats.empty()) {
+    const Repeat &Rep = Repeats.back();
+    if (MI == Rep.Init) {
+      assert(!IfThen && !IfElse && "conditional repeat initializer");
+      return;
+    }
+    if (MI == Rep.Begin) {
+      emitRepeat(Rep.Bytes, Rep.Count);
+    } else if (MI == Rep.End) {
+      if (OutStreamer->hasRawTextSupport())
+        OutStreamer->emitRawText("\t}");
+      Repeats.pop_back();
+      return;
+    }
+  }
   if (Opc == PI32V2::SELECT_CC || Opc == PI32V2::SELECT_CC_RI ||
       Opc == PI32V2::SELECT_CC_RRI || Opc == PI32V2::SELECT_CC_RII ||
       Opc == PI32V2::SELECT_AND || Opc == PI32V2::SELECT_ANDI) {
