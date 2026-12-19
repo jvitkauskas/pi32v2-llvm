@@ -67,6 +67,8 @@ public:
   void emitInstruction(const MachineInstr *MI) override;
   bool PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
                        const char *ExtraCode, raw_ostream &OS) override;
+  bool PrintAsmMemoryOperand(const MachineInstr *MI, unsigned OpNo,
+                             const char *ExtraCode, raw_ostream &OS) override;
 
 private:
   // The instructions still to come in the open if block's parts.
@@ -160,6 +162,22 @@ bool PI32V2AsmPrinter::PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
   default:
     return true;
   }
+}
+
+// An inline asm memory operand: [rN+0], which every access width takes
+// (`%0 = %1`, `%0 = b%1 (u)`). JieLi's compiler has no form to follow: it
+// prints nothing for one.
+bool PI32V2AsmPrinter::PrintAsmMemoryOperand(const MachineInstr *MI,
+                                             unsigned OpNo,
+                                             const char *ExtraCode,
+                                             raw_ostream &OS) {
+  if (ExtraCode && ExtraCode[0])
+    return true;
+  const MachineOperand &MO = MI->getOperand(OpNo);
+  if (!MO.isReg())
+    return true;
+  OS << '[' << PI32V2InstPrinter::getRegisterName(MO.getReg()) << "+0]";
+  return false;
 }
 
 // An if block's closing lines in assembly text (an object needs none: the
