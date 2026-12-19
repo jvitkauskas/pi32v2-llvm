@@ -124,6 +124,7 @@ def PseudoRET : PI32V2Pseudo<(outs), (ins variable_ops), [(PI32V2ret)]>;
 // [sp+n] form of the access (or an address computed from sp) when the frame
 // is laid out (PI32V2RegisterInfo::eliminateFrameIndex).
 let mayLoad = 1 in {
+let isReMaterializable = 1 in
 def LDW_FI : PI32V2Pseudo<(outs GPR:$r), (ins i32imm_op:$fi, i32imm_op:$off)>;
 def LDBU_FI : PI32V2Pseudo<(outs GPR:$r), (ins i32imm_op:$fi, i32imm_op:$off)>;
 def LDBS_FI : PI32V2Pseudo<(outs GPR:$r), (ins i32imm_op:$fi, i32imm_op:$off)>;
@@ -135,6 +136,8 @@ def STW_FI : PI32V2Pseudo<(outs), (ins GPR:$r, i32imm_op:$fi, i32imm_op:$off)>;
 def STB_FI : PI32V2Pseudo<(outs), (ins GPR:$r, i32imm_op:$fi, i32imm_op:$off)>;
 def STH_FI : PI32V2Pseudo<(outs), (ins GPR:$r, i32imm_op:$fi, i32imm_op:$off)>;
 }
+// Forming a frame address may require a flag-setting add after layout.
+let Defs = [PSR] in
 def ADDR_FI : PI32V2Pseudo<(outs GPR:$r), (ins i32imm_op:$fi, i32imm_op:$off)>;
 
 // A register pair's spill and reload while it is a virtual register: one instruction each, as the register
@@ -270,6 +273,17 @@ def : Pat<(add GPR:$a, GPR:$b), (ADD_RRR_L GPR:$a, GPR:$b)>;
 def : Pat<(add GPR:$a, simm14:$n), (ADD_S14_RRI GPR:$a, imm:$n)>;
 let AddedComplexity = -1 in
 def : Pat<(add GPR:$a, modimm:$n), (ADD_MODIMM_RRI GPR:$a, imm:$n)>;
+// Subtract a modified immediate when its negation cannot be added.
+// Only match plain add: subtraction has different carry semantics.
+def negmodimm : ImmLeaf<i32, [{
+  return !isInt<14>(Imm) && !PI32V2::modImmRawFor(uint32_t(Imm)) &&
+         PI32V2::modImmRawFor(0u - uint32_t(Imm)).has_value();
+}]>;
+def negimm32 : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(0u - uint32_t(N->getZExtValue()),
+                                   SDLoc(N), MVT::i32);
+}]>;
+def : Pat<(add GPR:$a, negmodimm:$n), (SUB_MODIMM_RRI GPR:$a, (negimm32 imm:$n))>;
 def : Pat<(sub GPR:$a, GPR:$b), (SUB_RRR_L GPR:$a, GPR:$b)>;
 def : Pat<(and GPR:$a, GPR:$b), (AND_RRR GPR:$a, GPR:$b)>;
 def : Pat<(and GPR:$a, modimm:$n), (AND_MODIMM_RRI GPR:$a, imm:$n)>;
@@ -560,16 +574,19 @@ defm : BrCCImm<SETGT, simm10, BGTS_RI, simm12, BGTS_RI_L>;
 defm : BrCCImm<SETLE, simm10, BLES_RI, simm12, BLES_RI_L>;
 // Bit tests: if ((r & bit) == 0) goto, a modified-immediate mask (48-bit
 // form) or a register.
+// A shared AND already produces a value we can branch on directly.
+let HasOneUse = 1 in
+def branch_and : PatFrag<(ops node:$a, node:$b), (and node:$a, node:$b)>;
 def onebit : ImmLeaf<i32, [{ return isPowerOf2_32(uint32_t(Imm)); }]>;
-def : Pat<(brcc SETEQ, (and i32:$a, onebit:$n), 0, bb:$t), (BEQ_AND_RI GPR:$a, imm:$n, bb:$t)>;
-def : Pat<(brcc SETNE, (and i32:$a, onebit:$n), 0, bb:$t), (BNE_AND_RI GPR:$a, imm:$n, bb:$t)>;
+def : Pat<(brcc SETEQ, (branch_and i32:$a, onebit:$n), 0, bb:$t), (BEQ_AND_RI GPR:$a, imm:$n, bb:$t)>;
+def : Pat<(brcc SETNE, (branch_and i32:$a, onebit:$n), 0, bb:$t), (BNE_AND_RI GPR:$a, imm:$n, bb:$t)>;
 let AddedComplexity = -1 in {
-def : Pat<(brcc SETEQ, (and i32:$a, modimm:$n), 0, bb:$t), (BEQ_AND_MODIMM_RI_L GPR:$a, imm:$n, bb:$t)>;
-def : Pat<(brcc SETNE, (and i32:$a, modimm:$n), 0, bb:$t), (BNE_AND_MODIMM_RI_L GPR:$a, imm:$n, bb:$t)>;
+def : Pat<(brcc SETEQ, (branch_and i32:$a, modimm:$n), 0, bb:$t), (BEQ_AND_MODIMM_RI_L GPR:$a, imm:$n, bb:$t)>;
+def : Pat<(brcc SETNE, (branch_and i32:$a, modimm:$n), 0, bb:$t), (BNE_AND_MODIMM_RI_L GPR:$a, imm:$n, bb:$t)>;
 }
 let AddedComplexity = -2 in {
-def : Pat<(brcc SETEQ, (and i32:$a, i32:$b), 0, bb:$t), (BEQ_AND_RR GPR:$a, GPR:$b, bb:$t)>;
-def : Pat<(brcc SETNE, (and i32:$a, i32:$b), 0, bb:$t), (BNE_AND_RR GPR:$a, GPR:$b, bb:$t)>;
+def : Pat<(brcc SETEQ, (branch_and i32:$a, i32:$b), 0, bb:$t), (BEQ_AND_RR GPR:$a, GPR:$b, bb:$t)>;
+def : Pat<(brcc SETNE, (branch_and i32:$a, i32:$b), 0, bb:$t), (BNE_AND_RR GPR:$a, GPR:$b, bb:$t)>;
 }
 def : Pat<(br bb:$t), (GOTO_S bb:$t)>;
 def : Pat<(brind i32:$a), (GOTO_R GPR:$a)>;
@@ -622,7 +639,24 @@ def : Pat<(store (f32 GPR:$v), (AddrFI i32:$fi, i32:$off)), (STW_FI GPR:$v, $fi,
 def fmul_for_size : PatFrag<(ops node:$a, node:$b), (fmul node:$a, node:$b), [{
   return N->hasOneUse() && MF->getFunction().hasOptSize();
 }]>;
+// Combine rounding and an ordinary cast. Saturating casts have a different
+// NaN result and must keep their explicit checks.
+multiclass FPRoundMode<SDNode Op, Instruction F, Instruction I, Instruction U> {
+  def : Pat<(f32 (Op (f32 GPR:$a))), (F GPR:$a)>;
+  def : Pat<(i32 (fp_to_sint (Op (f32 GPR:$a)))), (I GPR:$a)>;
+  def : Pat<(i32 (fp_to_uint (Op (f32 GPR:$a)))), (U GPR:$a)>;
+}
 let Predicates = [HasFPRev1] in {
+// A number wins over either kind of NaN. Two NaNs return the second
+// input unchanged, permitted for unconstrained LLVM floating-point ops.
+def : Pat<(fminnum GPR:$a, GPR:$b), (FMIN_RRR GPR:$a, GPR:$b)>;
+def : Pat<(fmaxnum GPR:$a, GPR:$b), (FMAX_RRR GPR:$a, GPR:$b)>;
+def : Pat<(fminimumnum GPR:$a, GPR:$b), (FMIN_RRR GPR:$a, GPR:$b)>;
+def : Pat<(fmaximumnum GPR:$a, GPR:$b), (FMAX_RRR GPR:$a, GPR:$b)>;
+defm : FPRoundMode<ffloor, FTOF_FLOOR_RR, FTOI_FLOOR_RR, FTOU_FLOOR_RR>;
+defm : FPRoundMode<fceil, FTOF_CEIL_RR, FTOI_CEIL_RR, FTOU_CEIL_RR>;
+defm : FPRoundMode<froundeven, FTOF_EVEN_RR, FTOI_EVEN_RR, FTOU_EVEN_RR>;
+defm : FPRoundMode<ftrunc, FTOF_TRUNC_RR, FTOI_TRUNC_RR, FTOU_TRUNC_RR>;
 def : Pat<(fadd GPR:$a, GPR:$b), (ADD_F_RRR GPR:$a, GPR:$b)>;
 def : Pat<(fsub GPR:$a, GPR:$b), (SUB_F_RRR GPR:$a, GPR:$b)>;
 def : Pat<(fmul GPR:$a, GPR:$b), (MUL_F_RRR GPR:$a, GPR:$b)>;

@@ -7491,6 +7491,8 @@ def MSUB_U_PRR : PI32V2Inst32<(outs GPRPair:$r), (ins GPRPair:$r_in, GPR:$s, GPR
   let Inst{1} = 0;
   let Inst{0} = 0;
   let Constraints = "$r = $r_in";
+  let hasSideEffects = 0;
+  let Defs = [PSR];
 }
 def MSUB_S_PRR : PI32V2Inst32<(outs GPRPair:$r), (ins GPRPair:$r_in, GPR:$s, GPR:$t), "${r} -= ${s} * ${t} (s)"> {
   bits<3> r;
@@ -7529,6 +7531,8 @@ def MSUB_S_PRR : PI32V2Inst32<(outs GPRPair:$r), (ins GPRPair:$r_in, GPR:$s, GPR
   let Inst{1} = 0;
   let Inst{0} = 0;
   let Constraints = "$r = $r_in";
+  let hasSideEffects = 0;
+  let Defs = [PSR];
 }
 def MADD_MUL4_U_PRR : PI32V2Inst32<(outs GPRPair:$r), (ins GPRPair:$r_in, GPR:$s, GPR:$t), "${r} += ${s} *\\|*\\|*\\|* ${t} (u)"> {
   bits<3> r;
@@ -17163,6 +17167,7 @@ def FTOI_EVEN_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = ftoi(${s}) 
   let Inst{2} = 1;
   let Inst{1} = 1;
   let Inst{0} = 1;
+  let hasSideEffects = 0;
 }
 def FTOI_TRUNC_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = ftoi(${s}) (trunc)"> {
   bits<4> r;
@@ -17236,6 +17241,7 @@ def FTOI_CEIL_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = ftoi(${s}) 
   let Inst{2} = 1;
   let Inst{1} = 1;
   let Inst{0} = 1;
+  let hasSideEffects = 0;
 }
 def FTOI_FLOOR_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = ftoi(${s}) (floor)"> {
   bits<4> r;
@@ -17272,6 +17278,7 @@ def FTOI_FLOOR_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = ftoi(${s})
   let Inst{2} = 1;
   let Inst{1} = 1;
   let Inst{0} = 1;
+  let hasSideEffects = 0;
 }
 def FTOU_EVEN_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = ftou(${s}) (even)"> {
   bits<4> r;
@@ -17308,6 +17315,7 @@ def FTOU_EVEN_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = ftou(${s}) 
   let Inst{2} = 1;
   let Inst{1} = 1;
   let Inst{0} = 1;
+  let hasSideEffects = 0;
 }
 def FTOU_TRUNC_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = ftou(${s}) (trunc)"> {
   bits<4> r;
@@ -17381,6 +17389,7 @@ def FTOU_CEIL_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = ftou(${s}) 
   let Inst{2} = 1;
   let Inst{1} = 1;
   let Inst{0} = 1;
+  let hasSideEffects = 0;
 }
 def FTOU_FLOOR_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = ftou(${s}) (floor)"> {
   bits<4> r;
@@ -17417,6 +17426,7 @@ def FTOU_FLOOR_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = ftou(${s})
   let Inst{2} = 1;
   let Inst{1} = 1;
   let Inst{0} = 1;
+  let hasSideEffects = 0;
 }
 def ITOF_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = itof(${s})"> {
   bits<4> r;
@@ -17599,6 +17609,7 @@ def FTOF_EVEN_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = ftof(${s}) 
   let Inst{2} = 1;
   let Inst{1} = 1;
   let Inst{0} = 1;
+  let hasSideEffects = 0;
 }
 def FTOF_TRUNC_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = ftof(${s}) (trunc)"> {
   bits<4> r;
@@ -17635,6 +17646,7 @@ def FTOF_TRUNC_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = ftof(${s})
   let Inst{2} = 1;
   let Inst{1} = 1;
   let Inst{0} = 1;
+  let hasSideEffects = 0;
 }
 def FTOF_CEIL_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = ftof(${s}) (ceil)"> {
   bits<4> r;
@@ -17671,6 +17683,7 @@ def FTOF_CEIL_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = ftof(${s}) 
   let Inst{2} = 1;
   let Inst{1} = 1;
   let Inst{0} = 1;
+  let hasSideEffects = 0;
 }
 def FTOF_FLOOR_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = ftof(${s}) (floor)"> {
   bits<4> r;
@@ -17707,6 +17720,7 @@ def FTOF_FLOOR_RR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s), "${r} = ftof(${s})
   let Inst{2} = 1;
   let Inst{1} = 1;
   let Inst{0} = 1;
+  let hasSideEffects = 0;
 }
 def ADD_F_RRR : PI32V2Inst32<(outs GPR:$r), (ins GPR:$s, GPR:$t), "${r} = ${s} + ${t} (f)"> {
   bits<4> r;

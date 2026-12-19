@@ -1,0 +1,142 @@
+# RUN: llc -mtriple=pi32v2 -run-pass=prolog-epilog -verify-machineinstrs %s -o - | FileCheck %s
+# The final stack size is only known after register allocation. A frame access
+# inserted in a carry or borrow chain must preserve PSR even out of range.
+---
+name: far_sp
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: 0, size: 4, alignment: 4, isImmutable: true }
+stack:
+  - { id: 0, size: 8192, alignment: 4 }
+body: |
+  bb.0:
+    liveins: $r0, $r1, $r2
+    ; CHECK-LABEL: name: far_sp
+    ; CHECK:      $r0 = ADD_RRR_L
+    ; CHECK-NEXT: [[BASE:\$r[0-9]+]] = MOV_R_SR $sp
+    ; CHECK-NEXT: $r3 = LI_S16 8196
+    ; CHECK-NEXT: $r3 = LD_W_IDX killed [[BASE]], killed $r3
+    ; CHECK-NEXT: $r1 = ADDC_RRR
+    $r0 = ADD_RRR_L $r0, $r2, implicit-def $psr
+    $r3 = LDW_FI %fixed-stack.0, 0
+    $r1 = ADDC_RRR $r1, $r3, implicit-def dead $psr, implicit $psr
+    PseudoRET implicit $rets, implicit $r0, implicit $r1
+...
+---
+name: far_fp
+tracksRegLiveness: true
+frameInfo:
+  isFrameAddressTaken: true
+fixedStack:
+  - { id: 0, offset: 0, size: 4, alignment: 4, isImmutable: true }
+stack:
+  - { id: 0, size: 1200, alignment: 4 }
+body: |
+  bb.0:
+    liveins: $r0, $r1, $r2
+    ; CHECK-LABEL: name: far_fp
+    ; CHECK:      $r0 = SUB_RRR_L
+    ; CHECK-NEXT: $r3 = LI_S16 1208
+    ; CHECK-NEXT: $r3 = LD_W_IDX $r7, killed $r3
+    ; CHECK-NEXT: $r1 = SUBC_RRR
+    $r0 = SUB_RRR_L $r0, $r2, implicit-def $psr
+    $r3 = LDW_FI %fixed-stack.0, 0
+    $r1 = SUBC_RRR $r1, $r3, implicit-def dead $psr, implicit $psr
+    PseudoRET implicit $rets, implicit $r0, implicit $r1
+...
+---
+name: all_live
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: 8200, size: 4, alignment: 4, isImmutable: true }
+stack:
+  - { id: 0, size: 4, alignment: 4 }
+body: |
+  bb.0:
+    liveins: $r0, $r1, $r2, $r4, $r5, $r6, $r7, $r8, $r9, $r10, $r11, $r12, $r13, $r14, $r15
+    ; An argument can be out of range even with a small local frame.
+    ; Force a scratch spill and reload without changing the carry.
+    ; CHECK-LABEL: name: all_live
+    ; CHECK:      $r0 = ADD_RRR_L
+    ; CHECK-NEXT: ST_W_SP_L 0, killed [[TMP:\$r[0-9]+]]
+    ; CHECK-NEXT: [[TMP]] = MOV_R_SR $sp
+    ; CHECK-NEXT: $r3 = LI_S16 8208
+    ; CHECK-NEXT: $r3 = LD_W_IDX killed [[TMP]], killed $r3
+    ; CHECK-NEXT: [[TMP]] = LD_W_SP_L 0
+    ; CHECK-NEXT: $r1 = ADDC_RRR
+    $r0 = ADD_RRR_L $r0, $r2, implicit-def $psr
+    $r3 = LDW_FI %fixed-stack.0, 0
+    $r1 = ADDC_RRR $r1, $r3, implicit-def dead $psr, implicit $psr
+    PseudoRET implicit $rets, implicit $r0, implicit $r1, implicit $r2, implicit $r4, implicit $r5, implicit $r6, implicit $r7, implicit $r8, implicit $r9, implicit $r10, implicit $r11, implicit $r12, implicit $r13, implicit $r14, implicit $r15
+...
+---
+name: store_all_live
+tracksRegLiveness: true
+stack:
+  - { id: 0, size: 8192, alignment: 4 }
+body: |
+  bb.0:
+    liveins: $r0, $r1, $r2, $r3, $r4, $r5, $r6, $r7, $r8, $r9, $r10, $r11, $r12, $r13, $r14, $r15
+    ; Store the low word before consuming the borrow. Force both scratch
+    ; registers to spill and check that the store uses distinct registers.
+    ; CHECK-LABEL: name: store_all_live
+    ; CHECK:      $r0 = SUB_RRR_L
+    ; CHECK-NEXT: ST_W_SP_L 4, killed [[BASE:\$r[0-9]+]]
+    ; CHECK-NEXT: ST_W_SP_L 0, killed [[INDEX:\$r[0-9]+]]
+    ; CHECK-NEXT: [[BASE]] = MOV_R_SR $sp
+    ; CHECK-NEXT: [[INDEX]] = LI_S16 7584
+    ; CHECK-NEXT: ST_W_IDX killed [[BASE]], killed [[INDEX]], $r0
+    ; CHECK-NEXT: [[BASE]] = LD_W_SP_L 4
+    ; CHECK-NEXT: [[INDEX]] = LD_W_SP_L 0
+    ; CHECK-NEXT: $r1 = SUBC_RRR
+    $r0 = SUB_RRR_L $r0, $r2, implicit-def $psr
+    STW_FI $r0, %stack.0, 7576
+    $r1 = SUBC_RRR $r1, $r3, implicit-def dead $psr, implicit $psr
+    PseudoRET implicit $rets, implicit $r0, implicit $r1, implicit $r2, implicit $r3, implicit $r4, implicit $r5, implicit $r6, implicit $r7, implicit $r8, implicit $r9, implicit $r10, implicit $r11, implicit $r12, implicit $r13, implicit $r14, implicit $r15
+...
+---
+name: narrow_fp
+tracksRegLiveness: true
+frameInfo:
+  isFrameAddressTaken: true
+stack:
+  - { id: 0, size: 1200, alignment: 4 }
+body: |
+  bb.0:
+    liveins: $r0, $r1, $r2
+    ; CHECK-LABEL: name: narrow_fp
+    ; CHECK:      $r0 = ADD_RRR_L
+    ; CHECK-NEXT: [[I:\$r[0-9]+]] = LI_S16 1104
+    ; CHECK-NEXT: ST_H_IDX $r7, killed [[I]], $r0
+    ; CHECK-NEXT: $r3 = LI_S16 1104
+    ; CHECK-NEXT: $r3 = LD_BS_IDX $r7, killed $r3
+    ; CHECK-NEXT: $r1 = ADDC_RRR
+    $r0 = ADD_RRR_L $r0, $r2, implicit-def $psr
+    STH_FI $r0, %stack.0, 1100
+    $r3 = LDBS_FI %stack.0, 1100
+    $r1 = ADDC_RRR $r1, $r3, implicit-def dead $psr, implicit $psr
+    PseudoRET implicit $rets, implicit $r0, implicit $r1
+...
+---
+name: far_arg_store
+tracksRegLiveness: true
+frameInfo:
+  isFrameAddressTaken: true
+fixedStack:
+  - { id: 0, offset: 1200, size: 4, alignment: 4, isImmutable: false }
+body: |
+  bb.0:
+    liveins: $r0, $r1, $r2, $r3, $r4, $r5, $r6, $r8, $r9, $r10, $r11, $r12, $r13, $r14, $r15
+    ; A distant incoming slot needs a scratch spill even with no locals.
+    ; CHECK-LABEL: name: far_arg_store
+    ; CHECK:      $r0 = SUB_RRR_L
+    ; CHECK-NEXT: ST_W_L $r7, 0, killed [[TMP:\$r[0-9]+]]
+    ; CHECK-NEXT: [[TMP]] = LI_S16 1208
+    ; CHECK-NEXT: ST_W_IDX $r7, killed [[TMP]], $r0
+    ; CHECK-NEXT: [[TMP]] = LD_W_L $r7, 0
+    ; CHECK-NEXT: $r1 = SUBC_RRR
+    $r0 = SUB_RRR_L $r0, $r2, implicit-def $psr
+    STW_FI $r0, %fixed-stack.0, 0
+    $r1 = SUBC_RRR $r1, $r3, implicit-def dead $psr, implicit $psr
+    PseudoRET implicit $rets, implicit $r0, implicit $r1, implicit $r2, implicit $r3, implicit $r4, implicit $r5, implicit $r6, implicit $r8, implicit $r9, implicit $r10, implicit $r11, implicit $r12, implicit $r13, implicit $r14, implicit $r15
+...

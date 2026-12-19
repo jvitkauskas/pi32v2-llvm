@@ -106,3 +106,54 @@ define float @min_plus_zero_nnan(float %x) {
   %r = select i1 %c, float %x, float 0.0
   ret float %r
 }
+
+; Inclusive comparisons keep x on a tie, reversing the safe zero sign.
+; CHECK-LABEL: inclusive:
+; CHECK:       = fmax(
+define float @inclusive(float %x) {
+  %c = fcmp oge float %x, -0.0
+  %r = select i1 %c, float %x, float -0.0
+  ret float %r
+}
+
+; CHECK-LABEL: inclusive_wrong_zero:
+; CHECK-NOT:   fmin(
+; CHECK:       rts
+define float @inclusive_wrong_zero(float %x) {
+  %c = fcmp ole float %x, -0.0
+  %r = select i1 %c, float %x, float -0.0
+  ret float %r
+}
+
+; CHECK-LABEL: number_min:
+; CHECK:       = fmin(
+; CHECK-NEXT:  rts
+define float @number_min(float %x, float %y) {
+  %r = call float @llvm.minnum.f32(float %x, float %y)
+  ret float %r
+}
+
+; CHECK-LABEL: number_max:
+; CHECK:       = fmax(
+; CHECK-NEXT:  rts
+define float @number_max(float %x, float %y) {
+  %r = call float @llvm.maximumnum.f32(float %x, float %y)
+  ret float %r
+}
+
+; CHECK-LABEL: max_nnan:
+; CHECK:       = fmax(
+; CHECK-NEXT:  rts
+define float @max_nnan(float %x, float %y) {
+  %r = call nnan float @llvm.maximum.f32(float %x, float %y)
+  ret float %r
+}
+
+; Without nnan, minimum must propagate a single NaN.
+; CHECK-LABEL: propagate:
+; CHECK:       iff ({{.*}} u!=
+; CHECK:       rts
+define float @propagate(float %x, float %y) {
+  %r = call float @llvm.minimum.f32(float %x, float %y)
+  ret float %r
+}

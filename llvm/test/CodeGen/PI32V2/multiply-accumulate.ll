@@ -120,3 +120,40 @@ define i128 @longer_chain(i128 %z, i32 %x, i32 %y) {
   %sum = add i128 %z, %p
   ret i128 %sum
 }
+
+; MIR-LABEL: name: signed_sub
+; MIR: MSUB_S_PRR {{.*}}implicit-def dead $psr
+; CHECK-LABEL: signed_sub:
+; CHECK:       r1_r0 -= {{r[23]}} * {{r[23]}} (s)
+; CHECK-NEXT:  rts
+define i64 @signed_sub(i64 %z, i32 %x, i32 %y) {
+  %a = sext i32 %x to i64
+  %b = sext i32 %y to i64
+  %p = mul i64 %a, %b
+  %diff = sub i64 %z, %p
+  ret i64 %diff
+}
+
+; MIR-LABEL: name: unsigned_sub
+; MIR: MSUB_U_PRR {{.*}}implicit-def dead $psr
+; CHECK-LABEL: unsigned_sub:
+; CHECK:       r1_r0 -= {{r[23]}} * {{r[23]}} (u)
+; CHECK-NEXT:  rts
+define i64 @unsigned_sub(i64 %z, i32 %x, i32 %y) {
+  %a = zext i32 %x to i64
+  %b = zext i32 %y to i64
+  %p = mul i64 %a, %b
+  %diff = sub i64 %z, %p
+  ret i64 %diff
+}
+
+; CHECK-LABEL: product_first:
+; CHECK-NOT:   -= {{r[0-9]+}} *
+; CHECK:       {{r[0-9]+_r[0-9]+}} = {{r[0-9]+}} * {{r[0-9]+}} (u)
+define i64 @product_first(i64 %z, i32 %x, i32 %y) {
+  %a = zext i32 %x to i64
+  %b = zext i32 %y to i64
+  %p = mul i64 %a, %b
+  %diff = sub i64 %p, %z
+  ret i64 %diff
+}

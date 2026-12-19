@@ -67,7 +67,14 @@ bool PI32V2DecBranch::flagsRead(const MachineBasicBlock &B) const {
 
 bool PI32V2DecBranch::convert(MachineBasicBlock &B) {
   MachineBasicBlock::iterator BrI = B.getFirstTerminator();
-  if (BrI == B.end() || std::next(BrI) != B.end())
+  if (BrI == B.end())
+    return false;
+  // The false edge can be an explicit jump instead of fallthrough.
+  auto Next = skipDebugInstructionsForward(std::next(BrI), B.end());
+  if (Next != B.end() &&
+      ((Next->getOpcode() != PI32V2::GOTO_S &&
+        Next->getOpcode() != PI32V2::GOTO_L) ||
+       skipDebugInstructionsForward(std::next(Next), B.end()) != B.end()))
     return false;
   MachineInstr &Br = *BrI;
   if ((Br.getOpcode() != PI32V2::BNE_RI && Br.getOpcode() != PI32V2::BNE_RI_L) ||

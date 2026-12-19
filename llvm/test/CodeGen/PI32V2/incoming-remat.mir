@@ -1,0 +1,21 @@
+# RUN: llc -mtriple=pi32v2 -run-pass=greedy,virtregrewriter -verify-machineinstrs %s -o - | FileCheck %s
+# A nonvolatile load from a mutable incoming slot needs its own spill.
+# CHECK-LABEL: name: mutable_fixed
+# CHECK: LDW_FI %fixed-stack.0, 0
+# CHECK: STW_FI {{.*}}, %stack.0, 0
+# CHECK: INLINEASM
+# CHECK: INLINEASM
+# CHECK-NEXT: $r0 = LDW_FI %stack.0, 0
+---
+name: mutable_fixed
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: 0, size: 4, alignment: 4, isImmutable: false }
+body: |
+  bb.0:
+    %0:gpr = LDW_FI %fixed-stack.0, 0 :: (load (s32) from %fixed-stack.0)
+    INLINEASM &"", sideeffect attdialect, reguse:GPR, %0
+    INLINEASM &"", sideeffect attdialect, clobber, implicit-def dead early-clobber $r0, clobber, implicit-def dead early-clobber $r1, clobber, implicit-def dead early-clobber $r2, clobber, implicit-def dead early-clobber $r3, clobber, implicit-def dead early-clobber $r4, clobber, implicit-def dead early-clobber $r5, clobber, implicit-def dead early-clobber $r6, clobber, implicit-def dead early-clobber $r7, clobber, implicit-def dead early-clobber $r8, clobber, implicit-def dead early-clobber $r9, clobber, implicit-def dead early-clobber $r10, clobber, implicit-def dead early-clobber $r11, clobber, implicit-def dead early-clobber $r12, clobber, implicit-def dead early-clobber $r13, clobber, implicit-def dead early-clobber $r14, clobber, implicit-def dead early-clobber $r15
+    $r0 = COPY %0
+    PseudoRET killed $r0, implicit $rets
+...

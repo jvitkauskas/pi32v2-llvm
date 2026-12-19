@@ -1,0 +1,45 @@
+# RUN: llc -mtriple=pi32v2 -mcpu=r3 -start-after=block-placement -stop-before=pi32v2-packetize -verify-machineinstrs %s -o - | FileCheck %s
+
+# Both successors have already been laid out. Keep the explicit exit jump.
+# CHECK-LABEL: name: explicit_exit
+# CHECK:      $r0 = PseudoDBNZ $r0, %bb.2
+# CHECK-NEXT: GOTO_S %bb.1
+---
+name: explicit_exit
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r0
+    GOTO_S %bb.2
+
+  bb.1:
+    PseudoRET implicit $rets
+
+  bb.2:
+    liveins: $r0
+    $r0 = ADD_S14_RRI $r0, -1, implicit-def dead $psr
+    BNE_RI $r0, 0, %bb.2
+    GOTO_S %bb.1
+...
+---
+name: counter_read
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r0
+    GOTO_S %bb.2
+
+  bb.1:
+    liveins: $r1
+    PseudoRET implicit $rets, implicit $r1
+
+  bb.2:
+    liveins: $r0
+    ; CHECK-LABEL: name: counter_read
+    ; CHECK-NOT: PseudoDBNZ
+    ; CHECK: BNE_RI
+    $r0 = ADD_S14_RRI $r0, -1, implicit-def dead $psr
+    $r1 = ADD_S14_RRI $r0, 7, implicit-def dead $psr
+    BNE_RI $r0, 0, %bb.2
+    GOTO_S %bb.1
+...
