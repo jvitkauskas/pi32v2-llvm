@@ -430,7 +430,7 @@ void PI32V2AsmPrinter::emitBRJT(const MachineInstr *MI) {
       continue;
     At[&B] = Pos;
     for (const MachineInstr &I : B)
-      Pos += I.isBranch() && !I.isIndirectBranch() ? 6 : TII.getInstSizeInBytes(I);
+      Pos += TII.getInstSizeInBytes(I);
     Pos += 1; // alignment
   }
   uint64_t Far = 0;

@@ -25,6 +25,7 @@ PI32V2MCAsmInfo::PI32V2MCAsmInfo(const Triple &TT,
   ExceptionsType = ExceptionHandling::DwarfCFI;
   UsesELFSectionDirectiveForBSS = true;
   MinInstAlignment = 2;
+  MaxInstLength = 6;
   AllowAtInName = true;
   UseAtForSpecifier = true; // lets the lexer keep @ in names (_x@y:)
   // "x = y" reads as an instruction here: symbols are equated with .set, as

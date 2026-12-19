@@ -58,12 +58,12 @@ join:
 ; CHECK-LABEL: long_else:
 ; CHECK:       if (r1 != 5) {
 ; CHECK-NEXT:  r4 = [r0+0]
-; CHECK-NEXT:  goto .LBB2_3
+; CHECK-NEXT:  goto .LBB2_2
 ; CHECK-NEXT:  }
 ; CHECK:       r2 *= r2
 ; ENC-LABEL:   long_else:
 ; ENC:         if (r1 != 5) { ; encoding: [0xb1,0xe8,0x05,0x40]
-; ENC:         goto .LBB2_3 ; encoding: [0xc0'A',0xea'A',A,A]
+; ENC:         goto .LBB2_2 ; encoding: [0xc0'A',0xea'A',A,A]
 define void @long_else(ptr %p, i32 %n, i32 %k) optsize {
 entry:
   %c = icmp ne i32 %n, 5

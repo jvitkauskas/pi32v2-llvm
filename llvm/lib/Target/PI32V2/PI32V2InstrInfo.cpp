@@ -17,6 +17,8 @@
 #include "llvm/CodeGen/MachineMemOperand.h"
 #include "llvm/CodeGen/MachineOutliner.h"
 #include "llvm/IR/Module.h"
+#include "llvm/MC/MCAsmInfo.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
 
 #define GET_INSTRINFO_CTOR_DTOR
@@ -199,6 +201,40 @@ unsigned PI32V2InstrInfo::inverseBranch(unsigned Opc) {
   }
 }
 
+// Branches start in their short forms and the assembler grows them to reach
+// their targets (PI32V2AsmBackend): the most bytes they get to.
+static constexpr unsigned MaxGotoSize = 4, MaxCondBranchSize = 6;
+
+static cl::opt<unsigned> CondBranchRange(
+    "pi32v2-cond-branch-range", cl::Hidden, cl::init(64512),
+    cl::desc("Bytes a conditional branch is taken to reach (for testing)"));
+
+MachineBasicBlock *
+PI32V2InstrInfo::getBranchDestBlock(const MachineInstr &MI) const {
+  if (MI.getOpcode() == PI32V2::GOTO_S || MI.getOpcode() == PI32V2::GOTO_L)
+    return MI.getOperand(0).getMBB();
+  assert(
+      (MI.getOpcode() == PI32V2::PseudoDBNZ || isCondBranch(MI.getOpcode())) &&
+      "not a direct branch");
+  return MI.getOperand(2).getMBB();
+}
+
+// The offset is from the branch's start, between positions that assume every
+// instruction at its longest. The longest conditional branches and dbnz reach
+// -65536..65534 from their end; the kilobyte left over is for a block's
+// alignment, which can take more bytes than assumed when the code before it
+// is shorter. A goto reaches 4 MiB, beyond any function. dbnz can't be
+// relaxed (it has no inverse): PI32V2DecBranch makes none in a function that
+// it might not reach across.
+bool PI32V2InstrInfo::isBranchOffsetInRange(unsigned BranchOpc,
+                                            int64_t BrOffset) const {
+  if (BranchOpc == PI32V2::GOTO_S || BranchOpc == PI32V2::GOTO_L ||
+      BranchOpc == PI32V2::PseudoDBNZ)
+    return true;
+  int64_t Range = CondBranchRange;
+  return BrOffset >= -Range && BrOffset <= Range;
+}
+
 // Cond: the branch opcode, then its two registers.
 bool PI32V2InstrInfo::analyzeBranch(MachineBasicBlock &MBB,
                                     MachineBasicBlock *&TBB,
@@ -302,7 +338,7 @@ unsigned PI32V2InstrInfo::insertBranch(MachineBasicBlock &MBB,
   if (Cond.empty()) {
     BuildMI(&MBB, DL, get(PI32V2::GOTO_S)).addMBB(TBB);
     if (BytesAdded)
-      *BytesAdded = 2;
+      *BytesAdded = MaxGotoSize;
     return 1;
   }
   BuildMI(&MBB, DL, get(Cond[0].getImm()))
@@ -310,11 +346,11 @@ unsigned PI32V2InstrInfo::insertBranch(MachineBasicBlock &MBB,
       .add(Cond[2])
       .addMBB(TBB);
   ++Count;
-  Bytes += get(Cond[0].getImm()).getSize();
+  Bytes += MaxCondBranchSize;
   if (FBB) {
     BuildMI(&MBB, DL, get(PI32V2::GOTO_S)).addMBB(FBB);
     ++Count;
-    Bytes += 2;
+    Bytes += MaxGotoSize;
   }
   if (BytesAdded)
     *BytesAdded = Bytes;
@@ -404,8 +440,42 @@ MachineInstr *PI32V2InstrInfo::commuteInstructionImpl(MachineInstr &MI,
   return R;
 }
 
+// At most: an if block's or a rep block's instructions ({) and the second of a
+// parallel pair (#) can be on the line of what comes before them.
+unsigned
+PI32V2InstrInfo::getInlineAsmLength(const char *Str, const MCAsmInfo &MAI,
+                                    const TargetSubtargetInfo *STI) const {
+  StringRef S(Str);
+  return TargetInstrInfo::getInlineAsmLength(Str, MAI, STI) +
+         (S.count('{') + S.count('#')) * MAI.getMaxInstLength(STI);
+}
+
+TargetInstrInfo::InstSizeVerifyMode
+PI32V2InstrInfo::getInstSizeVerifyMode(const MachineInstr &MI) const {
+  // A loop the AsmPrinter makes a rep block of: the rep comes out with the
+  // first instruction, in place of the dbnz at the end.
+  const MachineBasicBlock &B = *MI.getParent();
+  auto Last = B.getLastNonDebugInstr();
+  if (Last != B.end() && Last->getOpcode() == PI32V2::PseudoDBNZ &&
+      &*B.getFirstNonDebugInstr() == &MI)
+    return InstSizeVerifyMode::NoVerify;
+  return InstSizeVerifyMode::AllowOverEstimate;
+}
+
 unsigned PI32V2InstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
+  if (isCondBranch(MI.getOpcode()))
+    return MaxCondBranchSize;
   switch (MI.getOpcode()) {
+  case TargetOpcode::INLINEASM:
+  case TargetOpcode::INLINEASM_BR: {
+    const MachineFunction &MF = *MI.getMF();
+    return getInlineAsmLength(MI.getOperand(0).getSymbolName(),
+                              MF.getTarget().getMCAsmInfo(),
+                              &MF.getSubtarget());
+  }
+  case PI32V2::GOTO_S:
+  case PI32V2::GOTO_L:
+    return MaxGotoSize;
   case PI32V2::PseudoCALL:
     return isPI32V2LargeProgram() ? 6 : 4; // call.l (call.xl) at most
   case PI32V2::PseudoTAIL:
