@@ -191,7 +191,10 @@ bool PI32V2DAGToDAGISel::tryFloor(SDNode *N) {
   if (!Subtarget->hasFPRev1())
     return false;
   bool Int = N->getOpcode() == ISD::SUB;
-  SDValue Sel = Int ? N->getOperand(1) : SDValue(N, 0);
+  bool Cast = N->getOpcode() == ISD::FP_TO_SINT;
+  SDValue Sel(N, 0);
+  if (Int || Cast)
+    Sel = N->getOperand(Int ? 1 : 0);
   if (Sel.getOpcode() != PI32V2ISD::SELECT_CC)
     return false;
   unsigned Cond = Sel.getConstantOperandVal(4);
@@ -219,7 +222,9 @@ bool PI32V2DAGToDAGISel::tryFloor(SDNode *N) {
         !cast<ConstantFPSDNode>(T.getOperand(1))->isExactlyValue(-1.0))
       return false;
   }
-  if (Int)
+  // For a final signed cast, reuse the integer floor. The rounded
+  // binary32 input gives an exact integer and its zero sign is immaterial.
+  if (Int || Cast)
     CurDAG->SelectNodeTo(N, PI32V2::FTOI_FLOOR_RR, MVT::i32, X);
   else if (Trunc)
     CurDAG->SelectNodeTo(N, PI32V2::FTOF_FLOOR_RR, MVT::f32, X);
@@ -551,11 +556,28 @@ void PI32V2DAGToDAGISel::Select(SDNode *N) {
   if ((N->getOpcode() == ISD::ADDE || N->getOpcode() == ISD::SUBE) &&
       tryMulAcc(N))
     return;
-  if ((N->getOpcode() == PI32V2ISD::SELECT_CC || N->getOpcode() == ISD::SUB) &&
+  if ((N->getOpcode() == PI32V2ISD::SELECT_CC || N->getOpcode() == ISD::SUB ||
+       (N->getOpcode() == ISD::FP_TO_SINT && N->getValueType(0) == MVT::i32 &&
+        N->getOperand(0).getValueType() == MVT::f32)) &&
       tryFloor(N))
     return;
   if (N->getOpcode() == PI32V2ISD::SELECT_CC && tryFPMinMax(N))
     return;
+  // +0.0f has the bit pattern of the integer immediate 0. Materialize
+  // it inside the conditional block so it needs no separate register.
+  if (N->getOpcode() == PI32V2ISD::SELECT_CC &&
+      N->getValueType(0) == MVT::f32 &&
+      N->getOperand(0).getValueType() == MVT::f32 &&
+      isa<ConstantFPSDNode>(N->getOperand(2)) &&
+      cast<ConstantFPSDNode>(N->getOperand(2))->getValueAPF().isPosZero()) {
+    SDLoc DL(N);
+    SDValue Ops[] = {
+        N->getOperand(0), N->getOperand(1),
+        CurDAG->getTargetConstant(0, DL, MVT::i32), N->getOperand(3),
+        CurDAG->getTargetConstant(N->getConstantOperandVal(4), DL, MVT::i32)};
+    CurDAG->SelectNodeTo(N, PI32V2::SELECT_CC_RRI, MVT::f32, Ops);
+    return;
+  }
   if (N->getOpcode() == ISD::OR && tryInsert(N))
     return;
   SelectCode(N);
