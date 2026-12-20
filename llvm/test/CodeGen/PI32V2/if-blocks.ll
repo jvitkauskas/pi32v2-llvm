@@ -33,11 +33,11 @@ join:
   ret void
 }
 
-; was "if (r1 != 0) { r6 = r0; r1 = r5; call use; [r6+0] = r4 }"
+; was "if (r1 != 0) { r6 = r0; r1 = r4; call use; [r6+0] = r5 }"
 ; CHECK-LABEL: call_mid:
 ; CHECK:       if (r1 == 0) goto
 ; CHECK:       call use
-; CHECK-NEXT:  [r6+0] = r4
+; CHECK-NEXT:  [r6+0] = r5
 ; CHECK-NOT:   }
 ; CHECK:       {pc, r6-r4} = [sp++]
 define i32 @call_mid(ptr %p, i32 %n, i32 %k) {

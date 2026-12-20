@@ -8,9 +8,9 @@
 
 ; CHECK-LABEL: isr_stack_arg:
 ; CHECK: [--sp] = {psr, reti}
-; CHECK: [--sp] = {r4, r1, r0}
-; CHECK: r4 = [sp+20]
-; CHECK: {r4, r1, r0} = [sp++]
+; CHECK: [--sp] = {r2-r0}
+; CHECK: r1 = [sp+20]
+; CHECK: {r2-r0} = [sp++]
 ; CHECK: {psr, reti} = [sp++]
 ; CHECK: rti
 define void @isr_stack_arg(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e) #0 {

@@ -11,6 +11,7 @@
 #include "PI32V2TargetTransformInfo.h"
 #include "PI32V2.h"
 #include "PI32V2MachineFunctionInfo.h"
+#include "PI32V2MachineScheduler.h"
 #include "PI32V2TargetObjectFile.h"
 #include "TargetInfo/PI32V2TargetInfo.h"
 #include "llvm/CodeGen/MachineScheduler.h"
@@ -116,7 +117,7 @@ public:
 ScheduleDAGInstrs *
 PI32V2TargetMachine::createMachineScheduler(MachineSchedContext *C) const {
   ScheduleDAGMILive *DAG =
-      new PI32V2SchedLive(C, std::make_unique<GenericScheduler>(C));
+      new PI32V2SchedLive(C, std::make_unique<PI32V2SchedStrategy>(C));
   DAG->addMutation(createCopyConstrainDAGMutation(DAG->TII, DAG->TRI));
   return DAG;
 }

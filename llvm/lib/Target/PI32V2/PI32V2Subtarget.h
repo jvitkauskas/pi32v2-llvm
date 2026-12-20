@@ -46,6 +46,9 @@ public:
   getDAGScheduler(CodeGenOptLevel) const override;
   // (PI32V2TargetMachine::createMachineScheduler: for speed only)
   bool enableMachineScheduler() const override { return true; }
+  void adjustSchedDependency(SUnit *Def, int DefOpIdx, SUnit *Use, int UseOpIdx,
+                             SDep &Dep,
+                             const TargetSchedModel *SchedModel) const override;
   void overrideSchedPolicy(MachineSchedPolicy &Policy,
                            const SchedRegion &Region) const override;
 

@@ -98,6 +98,7 @@ public:
   static bool isCondBranch(unsigned Opc) { return inverseBranch(Opc) != 0; }
   /// A memory access pseudo's form with its base written back ([b++=n],
   /// [++b=n]), or 0; Skip is the pseudo's operand the form does not have.
+  static bool isShortMemory(const MachineInstr &MI);
   static unsigned postIncForm(unsigned Opc, unsigned &Skip);
 };
 } // namespace llvm

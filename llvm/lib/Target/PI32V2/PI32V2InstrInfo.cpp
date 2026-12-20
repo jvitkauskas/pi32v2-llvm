@@ -540,6 +540,53 @@ unsigned PI32V2InstrInfo::postIncForm(unsigned Opc, unsigned &Skip) {
   return 0;
 }
 
+// A load or store that is 16 bits long if it gets low registers, at an offset
+// that fits: the second of a parallel-issue pair (PI32V2Parallel.cpp:
+// isParallelB).
+bool PI32V2InstrInfo::isShortMemory(const MachineInstr &MI) {
+  int64_t Unit;
+  bool Post = false;
+  switch (MI.getOpcode()) {
+  default:
+    return false;
+  // (the offset of a stack slot is not known yet; words alone are short)
+  case PI32V2::LDW_FI:
+  case PI32V2::STW_FI:
+    return true;
+  case PI32V2::LDW_POST:
+  case PI32V2::STW_POST:
+    Post = true;
+    [[fallthrough]];
+  case PI32V2::LD_W_L:
+  case PI32V2::ST_W_L:
+    Unit = 4;
+    break;
+  case PI32V2::LDHU_POST:
+  case PI32V2::STH_POST:
+    Post = true;
+    [[fallthrough]];
+  case PI32V2::LD_HU_L:
+  case PI32V2::ST_H_L:
+    Unit = 2;
+    break;
+  case PI32V2::LDBU_POST:
+  case PI32V2::STB_POST:
+    Post = true;
+    [[fallthrough]];
+  case PI32V2::LD_BU_L:
+  case PI32V2::ST_B_L:
+    Unit = 1;
+    break;
+  }
+  for (const MachineOperand &MO : MI.explicit_operands())
+    if (MO.isImm()) {
+      int64_t N = MO.getImm();
+      return Post ? N == Unit || N == -Unit
+                  : N % Unit == 0 && N >= -16 * Unit && N < 16 * Unit;
+    }
+  return false; // (the address of a symbol)
+}
+
 //===----------------------------------------------------------------------===//
 // The machine outliner.
 //

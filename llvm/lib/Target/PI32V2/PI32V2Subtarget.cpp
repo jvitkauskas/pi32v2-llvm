@@ -64,3 +64,61 @@ void PI32V2Subtarget::overrideSchedPolicy(MachineSchedPolicy &Policy,
   if (End != Region.RegionBegin->getParent()->end() && End->isCall())
     Policy.OnlyTopDown = true;
 }
+
+// Instructions whose result is ready one cycle after the next instruction would
+// read it; other results, the floating-point ones among them, are ready at once
+// (the cycles they take hold up every instruction after them, dependent or
+// not).
+static bool hasLateResult(const MachineInstr &MI) {
+  switch (MI.getOpcode()) {
+  case PI32V2::MUL_RR:
+  case PI32V2::MUL_RRR:
+  case PI32V2::MUL_MODIMM_RRI:
+  case PI32V2::ABS_RR:
+  case PI32V2::SMAX_RRR:
+  case PI32V2::SMIN_RRR:
+  case PI32V2::UMAX_RRR:
+  case PI32V2::UMIN_RRR:
+  case PI32V2::SAT16_S_RR:
+    return true;
+  default:
+    return MI.mayLoad();
+  }
+}
+
+// Whether MI's operand is (part of) the address it accesses.
+static bool isAddress(const MachineInstr &MI, unsigned OpIdx) {
+  if (!MI.mayLoadOrStore() || MI.isCall() || MI.isInlineAsm())
+    return false;
+  switch (MI.getOpcode()) {
+  case PI32V2::STW_FI:
+  case PI32V2::STB_FI:
+  case PI32V2::STH_FI:
+  case PI32V2::STP_FI:
+    return false;
+  }
+  // a store's value is its last operand
+  return !MI.mayStore() || OpIdx + 1 != MI.getNumExplicitOperands();
+}
+
+// How many cycles after Def the use can be issued without waiting, measured on
+// an FM-1: an address is read two cycles earlier than any other operand, except
+// that the base an access has just stepped is ready at once.
+void PI32V2Subtarget::adjustSchedDependency(SUnit *Def, int DefOpIdx,
+                                            SUnit *Use, int UseOpIdx, SDep &Dep,
+                                            const TargetSchedModel *) const {
+  if (Dep.getKind() != SDep::Data || !Def->isInstr() || !Use->isInstr() ||
+      DefOpIdx < 0 || UseOpIdx < 0)
+    return;
+  const MachineInstr &D = *Def->getInstr(), &U = *Use->getInstr();
+  if (unsigned(DefOpIdx) >= D.getNumExplicitOperands() ||
+      unsigned(UseOpIdx) >= U.getNumExplicitOperands())
+    return;
+  unsigned Skip;
+  if (PI32V2InstrInfo::postIncForm(D.getOpcode(), Skip) &&
+      D.getOperand(DefOpIdx).isTied()) {
+    Dep.setLatency(1);
+    return;
+  }
+  Dep.setLatency(1 + hasLateResult(D) + 2 * isAddress(U, UseOpIdx));
+}
