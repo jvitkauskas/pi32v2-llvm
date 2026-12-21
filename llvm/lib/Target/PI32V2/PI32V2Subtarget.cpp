@@ -17,6 +17,10 @@
 #define GET_SUBTARGETINFO_TARGET_DESC
 #define GET_SUBTARGETINFO_CTOR
 #include "PI32V2GenSubtargetInfo.inc"
+#include "llvm/CodeGen/FunctionLoweringInfo.h"
+#include "llvm/CodeGen/SelectionDAGISel.h"
+#include "llvm/IR/BasicBlock.h"
+#include "llvm/IR/Instructions.h"
 
 using namespace llvm;
 
@@ -37,14 +41,27 @@ PI32V2Subtarget::PI32V2Subtarget(const Triple &TT, StringRef CPU, StringRef FS,
 
 PI32V2Subtarget::~PI32V2Subtarget() = default;
 
+// True for a block with much 64-bit arithmetic (ciphers, hashes): each value is
+// two registers, and few are live before some spill.
+static bool manyWide(const MachineBasicBlock *MBB) {
+  const BasicBlock *BB = MBB ? MBB->getBasicBlock() : nullptr;
+  return BB && count_if(*BB, [](const Instruction &I) {
+                 return I.getType()->isIntegerTy(64);
+               }) >= 10;
+}
+
 // The DAG in source order for speed: the ILP list scheduler (the default
 // without a scheduling model) starts many values early, which a loop then
 // keeps in registers or on the stack (Ripple's audio loops: 3 % more
-// instructions). For size it measures a little smaller, so it stays there.
+// instructions). For size it measures a little smaller, so it stays there,
+// except where 64-bit values fill the registers: the order for the least
+// register pressure (SHAKE's permutation at -Os: 13 % smaller, and 21300
+// cycles instead of 25800 on the FM-1).
 static ScheduleDAGSDNodes *createPI32V2DAGScheduler(SelectionDAGISel *IS,
                                                     CodeGenOptLevel OL) {
   if (OL != CodeGenOptLevel::None && IS->MF->getFunction().hasOptSize())
-    return createILPListDAGScheduler(IS, OL);
+    return manyWide(IS->FuncInfo->MBB) ? createBURRListDAGScheduler(IS, OL)
+                                       : createILPListDAGScheduler(IS, OL);
   return createSourceListDAGScheduler(IS, OL);
 }
 
