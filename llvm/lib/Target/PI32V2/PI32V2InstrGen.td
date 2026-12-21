@@ -2221,6 +2221,8 @@ def LI_ZERO_PAIR : PI32V2Inst16<(outs GPRPair:$p), (ins ), "${p} = 0"> {
   let Inst{2} = p{1};
   let Inst{1} = p{0};
   let Inst{0} = 0;
+  let hasSideEffects = 0;
+  let isMoveImm = 1;
 }
 def MOV_SP_USPN : PI32V2Inst16<(outs ), (ins ), "sp = uspn"> {
   let Inst{15} = 0;
@@ -6437,6 +6439,7 @@ def ROR_PI : PI32V2Inst32<(outs GPRPair:$r), (ins GPRPair:$r_in, Opuimm_6_1_0_64
   let Inst{1} = n{1};
   let Inst{0} = n{0};
   let Constraints = "$r = $r_in";
+  let hasSideEffects = 0;
 }
 def CYCC_PI : PI32V2Inst32<(outs GPRPair:$r), (ins GPRPair:$r_in, Opuimm_6_1_0_64_F:$n), "${r} <c>= ${n}"> {
   bits<3> r;
@@ -6665,6 +6668,7 @@ def ROR_PR : PI32V2Inst32<(outs GPRPair:$r), (ins GPRPair:$r_in, GPR:$s), "${r} 
   let Inst{1} = 0;
   let Inst{0} = 0;
   let Constraints = "$r = $r_in";
+  let hasSideEffects = 0;
 }
 def CYCC_PR : PI32V2Inst32<(outs GPRPair:$r), (ins GPRPair:$r_in, GPR:$s), "${r} <c>= ${s}"> {
   bits<3> r;
@@ -81788,7 +81792,9 @@ def BEQ_RI_L_MODIMM : PI32V2Inst48<(outs ), (ins GPR:$r, Opmodimm_F_T_F:$i, Opta
   let Inst{2} = n{2};
   let Inst{1} = n{1};
   let Inst{0} = n{0};
+  let hasSideEffects = 0;
   let isBranch = 1;
+  let isTerminator = 1;
 }
 def BNE_RI_L : PI32V2Inst48<(outs ), (ins GPR:$r, Opsimm_12_1_0_N_F:$i, Optarget_16_2_goto:$n), "if (${r} != ${i}) goto ${n}"> {
   bits<4> r;
@@ -81898,7 +81904,9 @@ def BNE_RI_L_MODIMM : PI32V2Inst48<(outs ), (ins GPR:$r, Opmodimm_F_T_F:$i, Opta
   let Inst{2} = n{2};
   let Inst{1} = n{1};
   let Inst{0} = n{0};
+  let hasSideEffects = 0;
   let isBranch = 1;
+  let isTerminator = 1;
 }
 def BGE_RI_L : PI32V2Inst48<(outs ), (ins GPR:$r, Opuimm_12_1_0_N_F:$i, Optarget_16_2_goto:$n), "if (${r} >= ${i}) goto ${n}"> {
   bits<4> r;
@@ -82008,7 +82016,9 @@ def BGE_RI_L_MODIMM : PI32V2Inst48<(outs ), (ins GPR:$r, Opmodimm_F_T_F:$i, Opta
   let Inst{2} = n{2};
   let Inst{1} = n{1};
   let Inst{0} = n{0};
+  let hasSideEffects = 0;
   let isBranch = 1;
+  let isTerminator = 1;
 }
 def BLT_RI_L : PI32V2Inst48<(outs ), (ins GPR:$r, Opuimm_12_1_0_N_F:$i, Optarget_16_2_goto:$n), "if (${r} < ${i}) goto ${n}"> {
   bits<4> r;
@@ -82118,7 +82128,9 @@ def BLT_RI_L_MODIMM : PI32V2Inst48<(outs ), (ins GPR:$r, Opmodimm_F_T_F:$i, Opta
   let Inst{2} = n{2};
   let Inst{1} = n{1};
   let Inst{0} = n{0};
+  let hasSideEffects = 0;
   let isBranch = 1;
+  let isTerminator = 1;
 }
 def BGT_RI_L : PI32V2Inst48<(outs ), (ins GPR:$r, Opuimm_12_1_0_N_F:$i, Optarget_16_2_goto:$n), "if (${r} > ${i}) goto ${n}"> {
   bits<4> r;
@@ -82228,7 +82240,9 @@ def BGT_RI_L_MODIMM : PI32V2Inst48<(outs ), (ins GPR:$r, Opmodimm_F_T_F:$i, Opta
   let Inst{2} = n{2};
   let Inst{1} = n{1};
   let Inst{0} = n{0};
+  let hasSideEffects = 0;
   let isBranch = 1;
+  let isTerminator = 1;
 }
 def BLE_RI_L : PI32V2Inst48<(outs ), (ins GPR:$r, Opuimm_12_1_0_N_F:$i, Optarget_16_2_goto:$n), "if (${r} <= ${i}) goto ${n}"> {
   bits<4> r;
@@ -82338,7 +82352,9 @@ def BLE_RI_L_MODIMM : PI32V2Inst48<(outs ), (ins GPR:$r, Opmodimm_F_T_F:$i, Opta
   let Inst{2} = n{2};
   let Inst{1} = n{1};
   let Inst{0} = n{0};
+  let hasSideEffects = 0;
   let isBranch = 1;
+  let isTerminator = 1;
 }
 def BGES_RI_L : PI32V2Inst48<(outs ), (ins GPR:$r, Opsimm_12_1_0_N_F:$i, Optarget_16_2_goto:$n), "ifs (${r} >= ${i}) goto ${n}"> {
   bits<4> r;
@@ -82448,7 +82464,9 @@ def BGES_RI_L_MODIMM : PI32V2Inst48<(outs ), (ins GPR:$r, Opmodimm_F_T_F:$i, Opt
   let Inst{2} = n{2};
   let Inst{1} = n{1};
   let Inst{0} = n{0};
+  let hasSideEffects = 0;
   let isBranch = 1;
+  let isTerminator = 1;
 }
 def BLTS_RI_L : PI32V2Inst48<(outs ), (ins GPR:$r, Opsimm_12_1_0_N_F:$i, Optarget_16_2_goto:$n), "ifs (${r} < ${i}) goto ${n}"> {
   bits<4> r;
@@ -82558,7 +82576,9 @@ def BLTS_RI_L_MODIMM : PI32V2Inst48<(outs ), (ins GPR:$r, Opmodimm_F_T_F:$i, Opt
   let Inst{2} = n{2};
   let Inst{1} = n{1};
   let Inst{0} = n{0};
+  let hasSideEffects = 0;
   let isBranch = 1;
+  let isTerminator = 1;
 }
 def BGTS_RI_L : PI32V2Inst48<(outs ), (ins GPR:$r, Opsimm_12_1_0_N_F:$i, Optarget_16_2_goto:$n), "ifs (${r} > ${i}) goto ${n}"> {
   bits<4> r;
@@ -82668,7 +82688,9 @@ def BGTS_RI_L_MODIMM : PI32V2Inst48<(outs ), (ins GPR:$r, Opmodimm_F_T_F:$i, Opt
   let Inst{2} = n{2};
   let Inst{1} = n{1};
   let Inst{0} = n{0};
+  let hasSideEffects = 0;
   let isBranch = 1;
+  let isTerminator = 1;
 }
 def BLES_RI_L : PI32V2Inst48<(outs ), (ins GPR:$r, Opsimm_12_1_0_N_F:$i, Optarget_16_2_goto:$n), "ifs (${r} <= ${i}) goto ${n}"> {
   bits<4> r;
@@ -82778,7 +82800,9 @@ def BLES_RI_L_MODIMM : PI32V2Inst48<(outs ), (ins GPR:$r, Opmodimm_F_T_F:$i, Opt
   let Inst{2} = n{2};
   let Inst{1} = n{1};
   let Inst{0} = n{0};
+  let hasSideEffects = 0;
   let isBranch = 1;
+  let isTerminator = 1;
 }
 def BEQ_RR_L : PI32V2Inst48<(outs ), (ins GPR:$r, GPR:$s, Optarget_16_2_goto:$n), "if (${r} == ${s}) goto ${n}"> {
   bits<4> r;

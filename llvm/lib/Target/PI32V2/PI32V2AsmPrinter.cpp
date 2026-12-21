@@ -373,9 +373,16 @@ void PI32V2AsmPrinter::emitSelect(const MachineInstr *MI) {
     Opener = MI->getOperand(5).getImm() == ISD::SETEQ ? PI32V2::IF_EQ_AND_RM
                                                       : PI32V2::IF_NE_AND_RM;
   else {
-    unsigned Br = PI32V2::branchForCond(MI->getOperand(5).getImm());
-    if (ImmB)
-      Br = PI32V2::branchWithImm(Br);
+    unsigned CC = MI->getOperand(5).getImm();
+    unsigned Br = PI32V2::branchForCond(CC);
+    if (ImmB) {
+      int64_t V = MI->getOperand(2).getImm();
+      bool Fits12 = (CC == ISD::SETUGE || CC == ISD::SETULT ||
+                     CC == ISD::SETUGT || CC == ISD::SETULE)
+                        ? isUInt<12>(V)
+                        : isInt<12>(V);
+      Br = Fits12 ? PI32V2::branchWithImm(Br) : PI32V2::branchWithModImm(Br);
+    }
     Opener = PI32V2::openerForBranch(Br);
   }
   MCInst Set;

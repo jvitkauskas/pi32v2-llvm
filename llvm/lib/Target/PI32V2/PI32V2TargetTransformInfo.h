@@ -129,8 +129,47 @@ public:
   // add. Otherwise it can introduce a second large constant and a register
   // add in place of a single immediate move.
   bool isLegalAddImmediate(int64_t V) const override {
-    return isInt<14>(V) ||
-           (isInt<32>(V) && PI32V2::modImmRawFor(uint32_t(V)).has_value());
+    if (isInt<14>(V))
+      return true;
+    if (!isInt<32>(V))
+      return false;
+    uint32_t U = uint32_t(V);
+    return PI32V2::modImmRawFor(U).has_value() ||
+           PI32V2::modImmRawFor(uint32_t(-U)).has_value();
+  }
+
+  InstructionCost
+  getCastInstrCost(unsigned Opcode, Type *Dst, Type *Src,
+                   TTI::CastContextHint CCH, TTI::TargetCostKind CostKind,
+                   const Instruction *I = nullptr) const override {
+    // Hardware float conversions (itof/utof/ftoi/ftou) are 4-byte, multi-cycle
+    // instructions: keep SimplifyCFG from speculating both arms of a branch.
+    if (ST->hasFPRev1() && (Dst->isFloatTy() || Src->isFloatTy())) {
+      switch (Opcode) {
+      case Instruction::SIToFP:
+      case Instruction::UIToFP:
+      case Instruction::FPToSI:
+      case Instruction::FPToUI:
+        return 2 * TTI::TCC_Basic;
+      default:
+        break;
+      }
+    }
+    return BaseT::getCastInstrCost(Opcode, Dst, Src, CCH, CostKind, I);
+  }
+
+  InstructionCost getArithmeticInstrCost(
+      unsigned Opcode, Type *Ty, TTI::TargetCostKind CostKind,
+      TTI::OperandValueInfo Op1Info = {TTI::OK_AnyValue, TTI::OP_None},
+      TTI::OperandValueInfo Op2Info = {TTI::OK_AnyValue, TTI::OP_None},
+      ArrayRef<const Value *> Args = {},
+      const Instruction *CxtI = nullptr) const override {
+    // Hardware float divide is multi-cycle: avoid speculating across branches
+    // without inflating fadd/fsub/fmul loop-unroll costs in DSP kernels.
+    if (ST->hasFPRev1() && Ty->isFloatTy() && Opcode == Instruction::FDiv)
+      return 4 * TTI::TCC_Basic;
+    return BaseT::getArithmeticInstrCost(Opcode, Ty, CostKind, Op1Info, Op2Info,
+                                         Args, CxtI);
   }
 
   InstructionCost getIntImmCost(const APInt &Imm, Type *Ty,

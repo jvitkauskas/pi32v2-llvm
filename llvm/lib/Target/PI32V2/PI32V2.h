@@ -38,6 +38,7 @@ unsigned openerForBranch(unsigned Br);
 constexpr unsigned SelectFloat = 0x100;
 unsigned branchForCond(unsigned Cond);
 unsigned branchWithImm(unsigned Br);
+unsigned branchWithModImm(unsigned Br);
 } // namespace PI32V2
 void initializePI32V2AsmPrinterPass(PassRegistry &);
 void initializePI32V2SizeReducePass(PassRegistry &);

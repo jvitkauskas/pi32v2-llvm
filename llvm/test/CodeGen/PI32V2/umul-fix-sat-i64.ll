@@ -24,12 +24,12 @@ define i64 @saturates() {
   ret i64 %r
 }
 
-; r1 is the product's highest word.
+; [[HH]] is the product's highest word.
 ; CHECK-LABEL: f:
 ; CHECK:       r9_r8 = r1 * r3 (u)
 ; CHECK-NEXT:  r1 = r9 + r4
-; CHECK:       r1 = r1 + r0 + c
-; CHECK:       [[OVER:r[0-9]+]] = r1 >> 10
+; CHECK:       [[HH:r[0-9]+]] = r1 + r0 + c
+; CHECK:       [[OVER:r[0-9]+]] = [[HH]] >> 10
 ; CHECK-NEXT:  if ([[OVER]] == 0) goto
 ; CHECK-NEXT:  r0 = -1
 define i64 @f(i64 %a, i64 %b) {

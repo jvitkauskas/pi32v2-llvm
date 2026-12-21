@@ -4,7 +4,7 @@
 ; and JieLi's bitcode may be vectorized) are split into words, compares too.
 
 ; CHECK-LABEL: copy_if:
-; CHECK-COUNT-6: if ((r2 & 0x1) != 0) {
+; CHECK-COUNT-2: if ((r2 & 0x1) != 0) {
 ; CHECK: rts
 define void @copy_if(ptr %d, ptr %s, i1 %c) {
   %v = load <6 x i32>, ptr %s, align 4
