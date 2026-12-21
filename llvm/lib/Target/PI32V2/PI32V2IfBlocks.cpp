@@ -105,6 +105,16 @@ unsigned PI32V2::openerForBranch(unsigned Br) {
     return PI32V2::IF_NE_AND_RM;
   case PI32V2::BEQ_AND_RR: return PI32V2::IF_EQ_AND_RR;
   case PI32V2::BNE_AND_RR: return PI32V2::IF_NE_AND_RR;
+  case PI32V2::BEQ_RI_L_MODIMM: return PI32V2::IF_EQ_RI_MODIMM;
+  case PI32V2::BNE_RI_L_MODIMM: return PI32V2::IF_NE_RI_MODIMM;
+  case PI32V2::BGE_RI_L_MODIMM: return PI32V2::IF_GE_RI_MODIMM;
+  case PI32V2::BLT_RI_L_MODIMM: return PI32V2::IF_LT_RI_MODIMM;
+  case PI32V2::BGT_RI_L_MODIMM: return PI32V2::IF_GT_RI_MODIMM;
+  case PI32V2::BLE_RI_L_MODIMM: return PI32V2::IF_LE_RI_MODIMM;
+  case PI32V2::BGES_RI_L_MODIMM: return PI32V2::IFS_GE_RI_MODIMM;
+  case PI32V2::BLTS_RI_L_MODIMM: return PI32V2::IFS_LT_RI_MODIMM;
+  case PI32V2::BGTS_RI_L_MODIMM: return PI32V2::IFS_GT_RI_MODIMM;
+  case PI32V2::BLES_RI_L_MODIMM: return PI32V2::IFS_LE_RI_MODIMM;
   default: return 0;
   }
 }
@@ -124,6 +134,11 @@ bool PI32V2::isIfOpener(unsigned Opc) {
   case PI32V2::IFF_GE_RR: case PI32V2::IFF_ULT_RR: case PI32V2::IFF_GT_RR:
   case PI32V2::IFF_ULE_RR: case PI32V2::IF_EQ_AND_RM: case PI32V2::IF_NE_AND_RM:
   case PI32V2::IF_EQ_AND_RR: case PI32V2::IF_NE_AND_RR:
+  case PI32V2::IF_EQ_RI_MODIMM: case PI32V2::IF_NE_RI_MODIMM:
+  case PI32V2::IF_GE_RI_MODIMM: case PI32V2::IF_LT_RI_MODIMM:
+  case PI32V2::IF_GT_RI_MODIMM: case PI32V2::IF_LE_RI_MODIMM:
+  case PI32V2::IFS_GE_RI_MODIMM: case PI32V2::IFS_LT_RI_MODIMM:
+  case PI32V2::IFS_GT_RI_MODIMM: case PI32V2::IFS_LE_RI_MODIMM:
     return true;
   default:
     return false;
@@ -324,5 +339,156 @@ bool PI32V2IfBlocks::runOnMachineFunction(MachineFunction &MF) {
   for (auto I = MF.begin(); I != MF.end(); ++I)
     while (convert(*I))
       Changed = true;
+
+  // Merge adjacent identical-condition if blocks (else == 0) and adjacent
+  // identical-condition SELECT_CC pseudos into a single if block.
+  const TargetRegisterInfo &TRI = TII->getRegisterInfo();
+  auto selectOpener = [](const MachineInstr &MI) -> unsigned {
+    unsigned Opc = MI.getOpcode();
+    bool And = Opc == PI32V2::SELECT_AND || Opc == PI32V2::SELECT_ANDI;
+    if (And)
+      return MI.getOperand(5).getImm() == ISD::SETEQ ? PI32V2::IF_EQ_AND_RM
+                                                     : PI32V2::IF_NE_AND_RM;
+    bool ImmB = Opc == PI32V2::SELECT_CC_RI || Opc == PI32V2::SELECT_CC_RII;
+    unsigned CC = MI.getOperand(5).getImm();
+    unsigned Br = PI32V2::branchForCond(CC);
+    if (ImmB) {
+      int64_t V = MI.getOperand(2).getImm();
+      bool Fits12 = (CC == ISD::SETUGE || CC == ISD::SETULT ||
+                     CC == ISD::SETUGT || CC == ISD::SETULE)
+                        ? isUInt<12>(V)
+                        : isInt<12>(V);
+      Br = Fits12 ? PI32V2::branchWithImm(Br) : PI32V2::branchWithModImm(Br);
+    }
+    return PI32V2::openerForBranch(Br);
+  };
+  auto sameCond = [](unsigned Op1, const MachineOperand &A1,
+                     const MachineOperand &B1, unsigned Op2,
+                     const MachineOperand &A2, const MachineOperand &B2) {
+    if (Op1 != Op2 || A1.getReg() != A2.getReg() || B1.isReg() != B2.isReg())
+      return false;
+    return B1.isReg() ? B1.getReg() == B2.getReg() : B1.getImm() == B2.getImm();
+  };
+  for (MachineBasicBlock &B : MF) {
+    // 1. Merge runs of 2..4 adjacent SELECT_CC* with the same condition.
+    for (auto I = B.begin(); I != B.end();) {
+      if (!isSelect(I->getOpcode())) {
+        ++I;
+        continue;
+      }
+      unsigned Op0 = selectOpener(*I);
+      MachineOperand A0 = I->getOperand(1), B0 = I->getOperand(2);
+      SmallVector<MachineInstr *, 4> Run = {&*I};
+      auto J = std::next(I);
+      while (J != B.end() && Run.size() < 4) {
+        if (J->isDebugInstr()) {
+          ++J;
+          continue;
+        }
+        // Check that previous select in Run did not clobber condition regs.
+        Register PrevDst = Run.back()->getOperand(0).getReg();
+        if (TRI.regsOverlap(PrevDst, A0.getReg()) ||
+            (B0.isReg() && TRI.regsOverlap(PrevDst, B0.getReg())))
+          break;
+        if (!isSelect(J->getOpcode()) ||
+            !sameCond(Op0, A0, B0, selectOpener(*J), J->getOperand(1),
+                      J->getOperand(2)))
+          break;
+        Run.push_back(&*J);
+        ++J;
+      }
+      if (Run.size() < 2) {
+        ++I;
+        continue;
+      }
+      // Filter out no-op selects (dst == src) while keeping valid ones.
+      SmallVector<MachineInstr *, 4> Active;
+      for (MachineInstr *S : Run) {
+        unsigned SOpc = S->getOpcode();
+        bool ImmT = SOpc == PI32V2::SELECT_CC_RRI ||
+                    SOpc == PI32V2::SELECT_CC_RII ||
+                    SOpc == PI32V2::SELECT_ANDI;
+        if (!ImmT && S->getOperand(0).getReg() == S->getOperand(3).getReg())
+          continue;
+        Active.push_back(S);
+      }
+      if (Active.size() < 2) {
+        I = J;
+        continue;
+      }
+      DebugLoc DL = Run.front()->getDebugLoc();
+      auto OpBuilder = BuildMI(B, I, DL, TII->get(Op0))
+                           .addReg(A0.getReg())
+                           .add(B0)
+                           .addImm(Active.size())
+                           .addImm(0);
+      if (B0.isReg())
+        OpBuilder.getInstr()->getOperand(1).setIsKill(false);
+      OpBuilder.getInstr()->getOperand(0).setIsKill(false);
+      for (MachineInstr *S : Active) {
+        unsigned SOpc = S->getOpcode();
+        bool ImmT = SOpc == PI32V2::SELECT_CC_RRI ||
+                    SOpc == PI32V2::SELECT_CC_RII ||
+                    SOpc == PI32V2::SELECT_ANDI;
+        Register Dst = S->getOperand(0).getReg();
+        if (ImmT) {
+          BuildMI(B, I, S->getDebugLoc(), TII->get(PI32V2::LI_S16), Dst)
+              .addImm(S->getOperand(3).getImm());
+        } else {
+          BuildMI(B, I, S->getDebugLoc(), TII->get(PI32V2::MOV_RR), Dst)
+              .addReg(S->getOperand(3).getReg(),
+                      getUndefRegState(S->getOperand(3).isUndef()));
+        }
+      }
+      for (MachineInstr *S : Run)
+        S->eraseFromParent();
+      Changed = true;
+      I = J;
+    }
+
+    // 2. Merge adjacent identical-condition if blocks (else == 0).
+    for (auto I = B.begin(); I != B.end();) {
+      if (!PI32V2::isIfOpener(I->getOpcode()) || I->getOperand(3).getImm() != 0) {
+        ++I;
+        continue;
+      }
+      unsigned N1 = I->getOperand(2).getImm();
+      auto BodyEnd = std::next(I);
+      unsigned Seen = 0;
+      bool Safe = true;
+      Register CReg0 = I->getOperand(0).getReg();
+      Register CReg1 = I->getOperand(1).isReg() ? I->getOperand(1).getReg() : Register();
+      while (BodyEnd != B.end() && Seen < N1) {
+        if (!BodyEnd->isDebugInstr()) {
+          if (BodyEnd->isCall() || BodyEnd->isTerminator() ||
+              BodyEnd->modifiesRegister(CReg0, &TRI) ||
+              (CReg1 && BodyEnd->modifiesRegister(CReg1, &TRI)))
+            Safe = false;
+          ++Seen;
+        }
+        ++BodyEnd;
+      }
+      while (BodyEnd != B.end() && BodyEnd->isDebugInstr())
+        ++BodyEnd;
+      if (Safe && BodyEnd != B.end() &&
+          PI32V2::isIfOpener(BodyEnd->getOpcode()) &&
+          BodyEnd->getOperand(3).getImm() == 0 &&
+          sameCond(I->getOpcode(), I->getOperand(0), I->getOperand(1),
+                   BodyEnd->getOpcode(), BodyEnd->getOperand(0),
+                   BodyEnd->getOperand(1))) {
+        unsigned N2 = BodyEnd->getOperand(2).getImm();
+        if (N1 + N2 <= 4) {
+          I->getOperand(2).setImm(N1 + N2);
+          I->getOperand(0).setIsKill(false);
+          if (I->getOperand(1).isReg())
+            I->getOperand(1).setIsKill(false);
+          BodyEnd->eraseFromParent();
+          Changed = true;
+          continue; // try merging another adjacent block into I
+        }
+      }
+      ++I;
+    }
+  }
   return Changed;
 }

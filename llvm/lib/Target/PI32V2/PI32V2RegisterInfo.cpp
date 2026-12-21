@@ -461,6 +461,50 @@ bool PI32V2RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
       MI.eraseFromParent();
       return true;
     }
+    // Far SP accesses (> 8188 bytes) would otherwise chain multiple 4-byte
+    // add.s14 instructions. When a scratch register is free without spilling,
+    // use SP + li.s16/li.u32 with the indexed access (12-14 B, 3 insns).
+    if (!FP && (Offset > 8188 || Offset < -8192) &&
+        (isInt<16>(Offset) || Offset > 16376 || Offset < -16384)) {
+      if (Register Base = RS->scavengeRegisterBackwards(
+              PI32V2::GPRRegClass, II, false, 0, /*AllowSpill=*/false)) {
+        if (!F.Store && Base != Val) {
+          BuildMI(MBB, II, DL, TII.get(PI32V2::MOV_R_SR), Base)
+              .addReg(PI32V2::SP);
+          unsigned LoadImm =
+              isInt<16>(Offset) ? PI32V2::LI_S16 : PI32V2::LI_U32;
+          BuildMI(MBB, II, DL, TII.get(LoadImm))
+              .addReg(Val, RegState::Define | ValFlags)
+              .addImm(Offset);
+          BuildMI(MBB, II, DL, TII.get(F.IdxOp))
+              .addReg(Val, RegState::Define | ValFlags)
+              .addReg(Base, RegState::Kill)
+              .addReg(Val, RegState::Kill | ValFlags)
+              .setMemRefs(MI.memoperands());
+          MI.eraseFromParent();
+          return true;
+        }
+        if (F.Store && Base != Val) {
+          auto Start = BuildMI(MBB, II, DL, TII.get(PI32V2::MOV_R_SR), Base)
+                           .addReg(PI32V2::SP)
+                           ->getIterator();
+          if (Register Index = RS->scavengeRegisterBackwards(
+                  PI32V2::GPRRegClass, Start, false, 0, /*AllowSpill=*/false)) {
+            unsigned LoadImm =
+                isInt<16>(Offset) ? PI32V2::LI_S16 : PI32V2::LI_U32;
+            BuildMI(MBB, II, DL, TII.get(LoadImm), Index).addImm(Offset);
+            KeepImplicit(BuildMI(MBB, II, DL, TII.get(F.IdxOp))
+                             .addReg(Base, RegState::Kill)
+                             .addReg(Index, RegState::Kill)
+                             .addReg(Val, getKillRegState(Kill) | ValFlags)
+                             .setMemRefs(MI.memoperands()));
+            MI.eraseFromParent();
+            return true;
+          }
+          Start->eraseFromParent();
+        }
+      }
+    }
     Register Tmp = F.Store ? RS->scavengeRegisterBackwards(PI32V2::GPRRegClass,
                                                            II, false, 0)
                            : Val;

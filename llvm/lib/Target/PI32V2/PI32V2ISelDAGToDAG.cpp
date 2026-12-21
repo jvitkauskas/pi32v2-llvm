@@ -10,6 +10,7 @@
 #include "MCTargetDesc/PI32V2MCTargetDesc.h"
 #include "PI32V2.h"
 #include "PI32V2Subtarget.h"
+#include "llvm/Support/KnownBits.h"
 #include "PI32V2TargetMachine.h"
 #include "llvm/CodeGen/SelectionDAGISel.h"
 #include "llvm/Support/MathExtras.h"
@@ -346,6 +347,22 @@ bool PI32V2DAGToDAGISel::tryInsert(SDNode *N) {
       B = Y.getOperand(0).getOperand(0);
       if (popcount(Low) + P > 32)
         continue;
+    } else if (Y.getOpcode() == ISD::SHL &&
+               isa<ConstantSDNode>(Y.getOperand(1)) && X.hasOneUse()) {
+      // Plain X | (B << P) into known-zero bits of X (byte/halfword packing,
+      // top fields): 1 instruction (4 B, pairs with #) instead of shl + or.
+      P = Y.getConstantOperandVal(1);
+      if (P == 0 || P >= 32)
+        continue;
+      B = Y.getOperand(0);
+      KnownBits KnownB = CurDAG->computeKnownBits(B);
+      unsigned Active = 32 - KnownB.countMinLeadingZeros();
+      if (Active == 0)
+        continue;
+      unsigned L = std::min(Active, 32 - P);
+      if (L == 1 && isa<ConstantSDNode>(B))
+        continue;
+      M = (L == 32 ? ~0u : ((1u << L) - 1u)) << P;
     } else
       continue;
     if (!M || !isShiftedMask_32(M) || P >= 32 ||
@@ -497,7 +514,8 @@ void PI32V2DAGToDAGISel::Select(SDNode *N) {
       N->getOpcode() == PI32V2ISD::SDIV64 ||
       N->getOpcode() == PI32V2ISD::SHL64 ||
       N->getOpcode() == PI32V2ISD::SRL64 ||
-      N->getOpcode() == PI32V2ISD::SRA64) {
+      N->getOpcode() == PI32V2ISD::SRA64 ||
+      N->getOpcode() == PI32V2ISD::ROR64) {
     // the dividend as a register pair, the quotient a pair
     SDLoc DL(N);
     SDValue X = makePair(N->getOperand(0), N->getOperand(1), DL);
@@ -507,14 +525,16 @@ void PI32V2DAGToDAGISel::Select(SDNode *N) {
     case PI32V2ISD::SDIV64: Opc = PI32V2::DIV_S_PPR; break;
     case PI32V2ISD::SHL64: Opc = PI32V2::LSL_PAIR_R; break;
     case PI32V2ISD::SRL64: Opc = PI32V2::LSR_PAIR_R; break;
-    default: Opc = PI32V2::ASR_PAIR_R; break;
+    case PI32V2ISD::SRA64: Opc = PI32V2::ASR_PAIR_R; break;
+    default: Opc = PI32V2::ROR_PR; break;
     }
     SDValue Count = N->getOperand(2);
     if (auto *C = dyn_cast<ConstantSDNode>(Count);
         C && Opc != PI32V2::DIV_U_PPR && Opc != PI32V2::DIV_S_PPR) {
       Opc = Opc == PI32V2::LSL_PAIR_R   ? PI32V2::LSL_PAIR_I
             : Opc == PI32V2::LSR_PAIR_R ? PI32V2::LSR_PAIR_I
-                                        : PI32V2::ASR_PAIR_I;
+            : Opc == PI32V2::ASR_PAIR_R ? PI32V2::ASR_PAIR_I
+                                        : PI32V2::ROR_PI;
       Count = CurDAG->getTargetConstant(C->getZExtValue() & 63, DL, MVT::i32);
     }
     SDValue Q(CurDAG->getMachineNode(Opc, DL, MVT::i64, X, Count), 0);

@@ -31,10 +31,9 @@ stack:
 body: |
   bb.0:
     ; CHECK-LABEL: name: far_frame
-    ; CHECK: renamable $r8 = MOV_R_SR $sp
-    ; CHECK-NEXT: renamable $r8 = ADD_S14_RRI killed renamable $r8, 8188
-    ; CHECK-NEXT: renamable $r8 = ADD_S14_RRI killed renamable $r8,
-    ; CHECK-NEXT: renamable $r8 = LD_W_L renamable $r8, 0
+    ; CHECK: $r0 = MOV_R_SR $sp
+    ; CHECK-NEXT: renamable $r8 = LI_S16 8200
+    ; CHECK-NEXT: renamable $r8 = LD_W_IDX killed $r0, killed renamable $r8
     renamable $r8 = LDW_FI %fixed-stack.0, 0
     PseudoRET implicit $rets
 ...

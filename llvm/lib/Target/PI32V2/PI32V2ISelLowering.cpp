@@ -15,6 +15,7 @@
 
 #include "PI32V2ISelLowering.h"
 #include "PI32V2.h"
+#include "MCTargetDesc/PI32V2BaseInfo.h"
 #include "MCTargetDesc/PI32V2MCTargetDesc.h"
 #include "PI32V2InstrInfo.h"
 #include "PI32V2MachineFunctionInfo.h"
@@ -129,7 +130,10 @@ PI32V2TargetLowering::PI32V2TargetLowering(const TargetMachine &TM,
   // (and by a constant: ReplaceNodeResults)
   for (unsigned Op : {ISD::SHL, ISD::SRL, ISD::SRA})
     setOperationAction(Op, MVT::i64, Custom);
-  setTargetDAGCombine({ISD::BR_CC, ISD::SELECT_CC});
+  // 64-bit rotates: ror.pi / ror.pr (ReplaceNodeResults)
+  for (unsigned Op : {ISD::ROTR, ISD::ROTL})
+    setOperationAction(Op, MVT::i64, Custom);
+  setTargetDAGCombine({ISD::BR_CC, ISD::SELECT_CC, ISD::OR, ISD::FSHR, ISD::FSHL});
   setOperationAction(ISD::VASTART, MVT::Other, Custom);
   setOperationAction(ISD::RETURNADDR, MVT::i32, Custom);
   setOperationAction(ISD::FRAMEADDR, MVT::i32, Custom);
@@ -204,6 +208,8 @@ SDValue PI32V2TargetLowering::LowerOperation(SDValue Op,
   case ISD::SHL:
   case ISD::SRL:
   case ISD::SRA:
+  case ISD::ROTR:
+  case ISD::ROTL:
   case ISD::UDIV:
   case ISD::SDIV:
   case ISD::UREM:
@@ -344,6 +350,47 @@ static bool rewriteRangeCheck(SDValue &LHS, SDValue &RHS, ISD::CondCode &CC,
   return true;
 }
 
+// Adjust a relational compare against a non-encodable constant B to B +/- 1
+// when that boundary is encodable as an immediate (e.g. x <= 65535 -> x < 65536).
+// Called only when lowering into a target node so DAGCombiner cannot undo it.
+static void adjustCmpModImmBoundary(SDValue &RHS, ISD::CondCode &CC,
+                                    SelectionDAG &DAG, const SDLoc &DL) {
+  auto *C = dyn_cast<ConstantSDNode>(RHS);
+  if (!C || RHS.getValueType() != MVT::i32)
+    return;
+  uint32_t B = C->getZExtValue();
+  int32_t SB = int32_t(B);
+  bool Unsigned = CC == ISD::SETUGE || CC == ISD::SETULT ||
+                  CC == ISD::SETUGT || CC == ISD::SETULE;
+  bool Signed = CC == ISD::SETGE || CC == ISD::SETLT ||
+                CC == ISD::SETGT || CC == ISD::SETLE;
+  if (!Unsigned && !Signed)
+    return;
+  auto fitsCmp = [&](uint32_t V) {
+    return (Unsigned ? isUInt<12>(V) : isInt<12>(int32_t(V))) ||
+           PI32V2::modImmRawFor(V).has_value();
+  };
+  if (fitsCmp(B))
+    return;
+  if ((CC == ISD::SETUGT || CC == ISD::SETULE) && B < 0xFFFFFFFFu &&
+      fitsCmp(B + 1)) {
+    RHS = DAG.getConstant(B + 1, DL, MVT::i32);
+    CC = CC == ISD::SETUGT ? ISD::SETUGE : ISD::SETULT;
+  } else if ((CC == ISD::SETUGE || CC == ISD::SETULT) && B > 0 &&
+             fitsCmp(B - 1)) {
+    RHS = DAG.getConstant(B - 1, DL, MVT::i32);
+    CC = CC == ISD::SETUGE ? ISD::SETUGT : ISD::SETULE;
+  } else if ((CC == ISD::SETGT || CC == ISD::SETLE) && SB < INT32_MAX &&
+             fitsCmp(uint32_t(SB + 1))) {
+    RHS = DAG.getConstant(uint32_t(SB + 1), DL, MVT::i32);
+    CC = CC == ISD::SETGT ? ISD::SETGE : ISD::SETLT;
+  } else if ((CC == ISD::SETGE || CC == ISD::SETLT) && SB > INT32_MIN &&
+             fitsCmp(uint32_t(SB - 1))) {
+    RHS = DAG.getConstant(uint32_t(SB - 1), DL, MVT::i32);
+    CC = CC == ISD::SETGE ? ISD::SETGT : ISD::SETLE;
+  }
+}
+
 SDValue PI32V2TargetLowering::lowerSelectCC(SDValue Op,
                                             SelectionDAG &DAG) const {
   SDLoc DL(Op);
@@ -351,8 +398,10 @@ SDValue PI32V2TargetLowering::lowerSelectCC(SDValue Op,
   SDValue LHS = Op.getOperand(0), RHS = Op.getOperand(1);
   // A float compare is marked in the condition: the branch is an iff.
   bool Float = LHS.getValueType() == MVT::f32;
-  if (!Float)
+  if (!Float) {
     rewriteRangeCheck(LHS, RHS, CC, DAG, DL);
+    adjustCmpModImmBoundary(RHS, CC, DAG, DL);
+  }
   unsigned Cond = CC;
   if (Float)
     Cond |= SelectFloat;
@@ -432,6 +481,51 @@ SDValue PI32V2TargetLowering::PerformDAGCombine(SDNode *N,
     return DAG.getNode(Opc, DL, MVT::f32, N->getOperand(0), N->getOperand(1),
                        N->getFlags());
   }
+  case ISD::FSHR:
+  case ISD::FSHL: {
+    if (N->getValueType(0) != MVT::i64 || N->getOperand(0) != N->getOperand(1))
+      return SDValue();
+    return DAG.getNode(N->getOpcode() == ISD::FSHR ? ISD::ROTR : ISD::ROTL, DL,
+                       MVT::i64, N->getOperand(0), N->getOperand(2));
+  }
+  case ISD::OR: {
+    // Variable 64-bit rotate: (x >> n) | (x << (64 - n)) and its masked
+    // form (x >> (n & 63)) | (x << ((-n) & 63)). DAGCombiner::MatchRotate
+    // skips non-legal split types like i64 for non-constant counts.
+    if (N->getValueType(0) != MVT::i64)
+      return SDValue();
+    SDValue L = N->getOperand(0), R = N->getOperand(1);
+    if (L.getOpcode() == ISD::SHL && R.getOpcode() == ISD::SRL)
+      std::swap(L, R);
+    if (L.getOpcode() != ISD::SRL || R.getOpcode() != ISD::SHL ||
+        L.getOperand(0) != R.getOperand(0))
+      return SDValue();
+    SDValue X = L.getOperand(0), RSh = L.getOperand(1), LSh = R.getOperand(1);
+    auto stripMask63 = [](SDValue V) {
+      if (V.getOpcode() == ISD::AND)
+        if (auto *C = dyn_cast<ConstantSDNode>(V.getOperand(1));
+            C && C->getZExtValue() == 63)
+          return V.getOperand(0);
+      return V;
+    };
+    auto isComplement = [&](SDValue A, SDValue B) {
+      if (A.getOpcode() == ISD::SUB && A.getOperand(1) == B)
+        if (auto *C = dyn_cast<ConstantSDNode>(A.getOperand(0));
+            C && C->getZExtValue() == 64)
+          return true;
+      SDValue AM = stripMask63(A), BM = stripMask63(B);
+      if (AM != A && AM.getOpcode() == ISD::SUB && AM.getOperand(1) == BM)
+        if (auto *C = dyn_cast<ConstantSDNode>(AM.getOperand(0));
+            C && (C->getZExtValue() == 0 || C->getZExtValue() == 64))
+          return true;
+      return false;
+    };
+    if (isComplement(LSh, RSh))
+      return DAG.getNode(ISD::ROTR, DL, MVT::i64, X, stripMask63(RSh));
+    if (isComplement(RSh, LSh))
+      return DAG.getNode(ISD::ROTL, DL, MVT::i64, X, stripMask63(LSh));
+    return SDValue();
+  }
   case ISD::BR_CC: {
     ISD::CondCode CC = cast<CondCodeSDNode>(N->getOperand(1))->get();
     SDValue LHS = N->getOperand(2), RHS = N->getOperand(3);
@@ -507,6 +601,33 @@ void PI32V2TargetLowering::ReplaceNodeResults(SDNode *N,
         return;
       }
     }
+    Results.push_back(DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i64, R.getValue(0),
+                                  R.getValue(1)));
+    return;
+  }
+  if ((Opc == ISD::ROTR || Opc == ISD::ROTL) &&
+      N->getValueType(0) == MVT::i64) {
+    SDLoc DL(N);
+    auto [Lo, Hi] = DAG.SplitScalar(N->getOperand(0), DL, MVT::i32, MVT::i32);
+    SDValue Amt = N->getOperand(1);
+    if (auto *C = dyn_cast<ConstantSDNode>(Amt)) {
+      unsigned N64 = C->getZExtValue() & 63;
+      if (Opc == ISD::ROTL)
+        N64 = (64 - N64) & 63;
+      if (N64 == 0) {
+        Results.push_back(N->getOperand(0));
+        return;
+      }
+      Amt = DAG.getConstant(N64, DL, MVT::i32);
+    } else {
+      if (Amt.getValueType() != MVT::i32)
+        Amt = DAG.getZExtOrTrunc(Amt, DL, MVT::i32);
+      if (Opc == ISD::ROTL)
+        Amt = DAG.getNode(ISD::SUB, DL, MVT::i32,
+                          DAG.getConstant(0, DL, MVT::i32), Amt);
+    }
+    SDValue R = DAG.getNode(PI32V2ISD::ROR64, DL,
+                            DAG.getVTList(MVT::i32, MVT::i32), Lo, Hi, Amt);
     Results.push_back(DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i64, R.getValue(0),
                                   R.getValue(1)));
     return;
@@ -1062,6 +1183,24 @@ unsigned PI32V2::branchWithImm(unsigned Br) {
   case PI32V2::BLES_RR: return PI32V2::BLES_RI;
   default:
     report_fatal_error("PI32V2: no compare-with-constant branch");
+  }
+}
+
+// The compare-with-modified-immediate form of an integer register branch.
+unsigned PI32V2::branchWithModImm(unsigned Br) {
+  switch (Br) {
+  case PI32V2::BEQ_RR: return PI32V2::BEQ_RI_L_MODIMM;
+  case PI32V2::BNE_RR: return PI32V2::BNE_RI_L_MODIMM;
+  case PI32V2::BGE_RR: return PI32V2::BGE_RI_L_MODIMM;
+  case PI32V2::BLT_RR: return PI32V2::BLT_RI_L_MODIMM;
+  case PI32V2::BGT_RR: return PI32V2::BGT_RI_L_MODIMM;
+  case PI32V2::BLE_RR: return PI32V2::BLE_RI_L_MODIMM;
+  case PI32V2::BGES_RR: return PI32V2::BGES_RI_L_MODIMM;
+  case PI32V2::BLTS_RR: return PI32V2::BLTS_RI_L_MODIMM;
+  case PI32V2::BGTS_RR: return PI32V2::BGTS_RI_L_MODIMM;
+  case PI32V2::BLES_RR: return PI32V2::BLES_RI_L_MODIMM;
+  default:
+    report_fatal_error("PI32V2: no compare-with-modimm branch");
   }
 }
 

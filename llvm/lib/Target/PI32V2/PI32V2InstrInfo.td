@@ -33,6 +33,7 @@ def PI32V2udiv64 : SDNode<"PI32V2ISD::UDIV64", SDT_PI32V2Div64>;
 def PI32V2shl64 : SDNode<"PI32V2ISD::SHL64", SDT_PI32V2Div64>;
 def PI32V2srl64 : SDNode<"PI32V2ISD::SRL64", SDT_PI32V2Div64>;
 def PI32V2sra64 : SDNode<"PI32V2ISD::SRA64", SDT_PI32V2Div64>;
+def PI32V2ror64 : SDNode<"PI32V2ISD::ROR64", SDT_PI32V2Div64>;
 def PI32V2sdiv64 : SDNode<"PI32V2ISD::SDIV64", SDT_PI32V2Div64>;
 // a switch: the index and the jump table
 def SDT_PI32V2BrJT : SDTypeProfile<0, 2, [SDTCisVT<0, i32>, SDTCisVT<1, i32>]>;
@@ -205,7 +206,7 @@ def selcc_bit : PatFrag<(ops node:$a, node:$m, node:$t, node:$f, node:$cc),
 }]>;
 
 // A constant compared with: what the openers take (12 bits, unsigned for an
-// unsigned compare).
+// unsigned compare, or a modified immediate).
 def selcc_imm : PatFrag<(ops node:$a, node:$b, node:$t, node:$f, node:$cc),
                         (PI32V2selectcc node:$a, node:$b, node:$t, node:$f, node:$cc), [{
   auto *B = dyn_cast<ConstantSDNode>(N->getOperand(1));
@@ -215,10 +216,10 @@ def selcc_imm : PatFrag<(ops node:$a, node:$b, node:$t, node:$f, node:$cc),
   int64_t V = B->getSExtValue();
   switch (ISD::CondCode(C->getZExtValue())) {
   case ISD::SETUGE: case ISD::SETULT: case ISD::SETUGT: case ISD::SETULE:
-    return isUInt<12>(V);
+    return isUInt<12>(V) || PI32V2::modImmRawFor(uint32_t(V)).has_value();
   case ISD::SETEQ: case ISD::SETNE: case ISD::SETGE: case ISD::SETLT:
   case ISD::SETGT: case ISD::SETLE:
-    return isInt<12>(V);
+    return isInt<12>(V) || PI32V2::modImmRawFor(uint32_t(V)).has_value();
   default:
     return false;
   }
@@ -268,11 +269,23 @@ def : Pat<(PI32V2wrapper tblockaddress:$a), (LI_U32 tblockaddress:$a)>;
 def : Pat<(PI32V2wrapper tjumptable:$a), (LI_U32 tjumptable:$a)>;
 def : Pat<(PI32V2wrapper tconstpool:$a), (LI_U32 tconstpool:$a)>;
 
+def neg_modimm : ImmLeaf<i32, [{
+  uint32_t U = uint32_t(Imm);
+  return !isInt<14>(Imm) && !PI32V2::modImmRawFor(U).has_value() &&
+         PI32V2::modImmRawFor(uint32_t(-U)).has_value();
+}]>;
+def neg_imm : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(uint32_t(-uint32_t(N->getZExtValue())),
+                                   SDLoc(N), MVT::i32);
+}]>;
+
 // Arithmetic and logic.
 def : Pat<(add GPR:$a, GPR:$b), (ADD_RRR_L GPR:$a, GPR:$b)>;
 def : Pat<(add GPR:$a, simm14:$n), (ADD_S14_RRI GPR:$a, imm:$n)>;
-let AddedComplexity = -1 in
+let AddedComplexity = -1 in {
 def : Pat<(add GPR:$a, modimm:$n), (ADD_MODIMM_RRI GPR:$a, imm:$n)>;
+def : Pat<(add GPR:$a, neg_modimm:$n), (SUB_MODIMM_RRI GPR:$a, (neg_imm imm:$n))>;
+}
 def : Pat<(sub GPR:$a, GPR:$b), (SUB_RRR_L GPR:$a, GPR:$b)>;
 def : Pat<(and GPR:$a, GPR:$b), (AND_RRR GPR:$a, GPR:$b)>;
 def : Pat<(and GPR:$a, modimm:$n), (AND_MODIMM_RRI GPR:$a, imm:$n)>;
@@ -561,6 +574,18 @@ defm : BrCCImm<SETGE, simm10, BGES_RI, simm12, BGES_RI_L>;
 defm : BrCCImm<SETLT, simm10, BLTS_RI, simm12, BLTS_RI_L>;
 defm : BrCCImm<SETGT, simm10, BGTS_RI, simm12, BGTS_RI_L>;
 defm : BrCCImm<SETLE, simm10, BLES_RI, simm12, BLES_RI_L>;
+let AddedComplexity = -1 in {
+def : Pat<(brcc SETEQ, i32:$a, modimm:$n, bb:$t), (BEQ_RI_L_MODIMM GPR:$a, imm:$n, bb:$t)>;
+def : Pat<(brcc SETNE, i32:$a, modimm:$n, bb:$t), (BNE_RI_L_MODIMM GPR:$a, imm:$n, bb:$t)>;
+def : Pat<(brcc SETUGE, i32:$a, modimm:$n, bb:$t), (BGE_RI_L_MODIMM GPR:$a, imm:$n, bb:$t)>;
+def : Pat<(brcc SETULT, i32:$a, modimm:$n, bb:$t), (BLT_RI_L_MODIMM GPR:$a, imm:$n, bb:$t)>;
+def : Pat<(brcc SETUGT, i32:$a, modimm:$n, bb:$t), (BGT_RI_L_MODIMM GPR:$a, imm:$n, bb:$t)>;
+def : Pat<(brcc SETULE, i32:$a, modimm:$n, bb:$t), (BLE_RI_L_MODIMM GPR:$a, imm:$n, bb:$t)>;
+def : Pat<(brcc SETGE, i32:$a, modimm:$n, bb:$t), (BGES_RI_L_MODIMM GPR:$a, imm:$n, bb:$t)>;
+def : Pat<(brcc SETLT, i32:$a, modimm:$n, bb:$t), (BLTS_RI_L_MODIMM GPR:$a, imm:$n, bb:$t)>;
+def : Pat<(brcc SETGT, i32:$a, modimm:$n, bb:$t), (BGTS_RI_L_MODIMM GPR:$a, imm:$n, bb:$t)>;
+def : Pat<(brcc SETLE, i32:$a, modimm:$n, bb:$t), (BLES_RI_L_MODIMM GPR:$a, imm:$n, bb:$t)>;
+}
 // Bit tests: if ((r & bit) == 0) goto, a modified-immediate mask (48-bit
 // form) or a register.
 // A shared AND already produces a value we can branch on directly.

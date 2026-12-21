@@ -901,6 +901,75 @@ bool PI32V2SizeReduce::runOnMachineFunction(MachineFunction &MF) {
           MI.eraseFromParent();
           Changed = true;
         }
+
+    // Fold adjacent aligned register-pair zeroings into 2-byte `r(2k+1)_r(2k) = 0`
+    // and adjacent aligned register-pair moves into 2-byte `mov.pair`.
+    auto pairFor = [&](Register Lo, Register Hi) -> MCRegister {
+      MCRegister P = TRI->getMatchingSuperReg(Lo, PI32V2::sub_lo,
+                                              &PI32V2::GPRPairRegClass);
+      return P && TRI->getSubReg(P, PI32V2::sub_hi) == Hi.asMCReg()
+                 ? P
+                 : MCRegister();
+    };
+    auto isZeroLoad = [](const MachineInstr &MI) {
+      return MI.getOpcode() == PI32V2::LI_S16 &&
+             MI.getNumOperands() == 2 && MI.getOperand(0).isReg() &&
+             PI32V2::GPRRegClass.contains(MI.getOperand(0).getReg()) &&
+             !MI.getOperand(0).isDead() && MI.getOperand(1).isImm() &&
+             MI.getOperand(1).getImm() == 0;
+    };
+    auto isPlainCopy = [](const MachineInstr &MI) {
+      return isScalarMove(MI) && !MI.getOperand(0).isDead() &&
+             !MI.getOperand(1).isUndef();
+    };
+    for (auto It = MBB.begin(), End = MBB.end(); It != End;) {
+      MachineInstr &A = *It;
+      if (A.isDebugOrPseudoInstr() && !A.isCopy()) {
+        ++It;
+        continue;
+      }
+      auto Next = std::next(It);
+      while (Next != End && Next->isDebugInstr())
+        ++Next;
+      if (Next == End)
+        break;
+      MachineInstr &B = *Next;
+      if (isZeroLoad(A) && isZeroLoad(B)) {
+        Register D1 = A.getOperand(0).getReg(), D2 = B.getOperand(0).getReg();
+        MCRegister P = pairFor(D1, D2);
+        if (!P)
+          P = pairFor(D2, D1);
+        if (P) {
+          BuildMI(MBB, A, A.getDebugLoc(), TII->get(PI32V2::LI_ZERO_PAIR), P);
+          It = std::next(Next);
+          A.eraseFromParent();
+          B.eraseFromParent();
+          Changed = true;
+          continue;
+        }
+      } else if (isPlainCopy(A) && isPlainCopy(B)) {
+        Register D1 = A.getOperand(0).getReg(), S1 = A.getOperand(1).getReg();
+        Register D2 = B.getOperand(0).getReg(), S2 = B.getOperand(1).getReg();
+        if (D1 != S2 && D1 != D2) {
+          MCRegister DstP = pairFor(D1, D2), SrcP = pairFor(S1, S2);
+          if (!DstP || !SrcP) {
+            DstP = pairFor(D2, D1);
+            SrcP = pairFor(S2, S1);
+          }
+          if (DstP && SrcP && DstP != SrcP) {
+            bool Kill = A.getOperand(1).isKill() && B.getOperand(1).isKill();
+            BuildMI(MBB, A, A.getDebugLoc(), TII->get(PI32V2::MOV_PAIR), DstP)
+                .addReg(SrcP, getKillRegState(Kill));
+            It = std::next(Next);
+            A.eraseFromParent();
+            B.eraseFromParent();
+            Changed = true;
+            continue;
+          }
+        }
+      }
+      ++It;
+    }
   }
   return Changed;
 }
