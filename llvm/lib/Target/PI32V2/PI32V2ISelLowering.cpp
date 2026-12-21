@@ -618,6 +618,10 @@ void PI32V2TargetLowering::ReplaceNodeResults(SDNode *N,
         Results.push_back(N->getOperand(0));
         return;
       }
+      if (N64 == 32) { // the halves swapped: no instruction, no register pair
+        Results.push_back(DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i64, Hi, Lo));
+        return;
+      }
       Amt = DAG.getConstant(N64, DL, MVT::i32);
     } else {
       if (Amt.getValueType() != MVT::i32)

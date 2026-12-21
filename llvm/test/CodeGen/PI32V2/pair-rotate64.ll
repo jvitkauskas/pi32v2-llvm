@@ -46,3 +46,13 @@ define i64 @rl64_fshl_var(i64 %a, i64 %n) {
   %r = call i64 @llvm.fshl.i64(i64 %a, i64 %a, i64 %n)
   ret i64 %r
 }
+
+; By 32: only the halves swapped, no rotate.
+; CHECK-LABEL: rot32_xor:
+; CHECK-NOT:   <>=
+; CHECK:       rts
+define i64 @rot32_xor(i64 %x, i64 %y) {
+  %r = call i64 @llvm.fshl.i64(i64 %x, i64 %x, i64 32)
+  %z = xor i64 %r, %y
+  ret i64 %z
+}

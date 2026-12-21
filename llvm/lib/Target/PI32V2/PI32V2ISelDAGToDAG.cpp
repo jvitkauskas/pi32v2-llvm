@@ -348,9 +348,11 @@ bool PI32V2DAGToDAGISel::tryInsert(SDNode *N) {
       if (popcount(Low) + P > 32)
         continue;
     } else if (Y.getOpcode() == ISD::SHL &&
-               isa<ConstantSDNode>(Y.getOperand(1)) && X.hasOneUse()) {
+               isa<ConstantSDNode>(Y.getOperand(1)) && X.hasOneUse() &&
+               !isa<ConstantSDNode>(X)) {
       // Plain X | (B << P) into known-zero bits of X (byte/halfword packing,
       // top fields): 1 instruction (4 B, pairs with #) instead of shl + or.
+      // A constant X would first need a register: shl + or is shorter.
       P = Y.getConstantOperandVal(1);
       if (P == 0 || P >= 32)
         continue;

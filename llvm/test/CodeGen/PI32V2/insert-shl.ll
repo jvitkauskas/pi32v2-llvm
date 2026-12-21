@@ -30,3 +30,13 @@ define i32 @pack2_hi(i16 zeroext %lo, i32 %hi) {
   %res = or disjoint i32 %elo, %shi
   ret i32 %res
 }
+
+; Into a constant: shift and or (an insert would need the constant in a register).
+; CHECK-LABEL: const_field:
+; CHECK-NOT:   insert
+; CHECK:       rts
+define i32 @const_field(i32 %x) {
+  %v = shl i32 %x, 8
+  %r = or disjoint i32 %v, 176
+  ret i32 %r
+}

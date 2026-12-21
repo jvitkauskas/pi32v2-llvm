@@ -163,50 +163,10 @@ static unsigned varArgsBytes(const MachineFunction &MF) {
   return MF.getInfo<PI32V2MachineFunctionInfo>()->getVarArgsSaveSize();
 }
 
-// sp += Amount, in steps the instruction can take (-4096..4092). For large
-// frames where two saved GPRs are free (prologue/epilogue), compute
-// sp = sp + Amount in registers (14-16 bytes) instead of repeating sp += -4096.
+// sp += Amount, in steps the instruction can take (-4096..4092).
 static void adjustSP(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
                      const DebugLoc &DL, const PI32V2InstrInfo &TII,
-                     int64_t Amount, MachineInstr::MIFlag Flag,
-                     ArrayRef<CalleeSavedInfo> CSI = {}) {
-  if (!Amount)
-    return;
-  if (Amount < -12288 || Amount > 12284) {
-    Register S1, S2;
-    for (const CalleeSavedInfo &Info : CSI) {
-      MCRegister R = Info.getReg();
-      if (R == PI32V2::RETS)
-        continue;
-      if (!S1)
-        S1 = R;
-      else if (!S2) {
-        S2 = R;
-        break;
-      }
-    }
-    bool Fits16 = isInt<16>(Amount);
-    bool BothLo = S1 && S2 && PI32V2::GPRLoRegClass.contains(S1) &&
-                  PI32V2::GPRLoRegClass.contains(S2);
-    // 4B (li.s16) + 4B (mov) + 2B (add lo) + 4B (mov) = 14B (beats > 3 steps);
-    // otherwise 16-18B (beats > 4 steps, i.e. |Amount| > 16384).
-    if (S1 && S2 &&
-        ((Fits16 && BothLo) || Amount < -16384 || Amount > 16368)) {
-      unsigned LoadOpc = Fits16 ? PI32V2::LI_S16 : PI32V2::LI_U32;
-      BuildMI(MBB, I, DL, TII.get(LoadOpc), S1).addImm(Amount).setMIFlag(Flag);
-      BuildMI(MBB, I, DL, TII.get(PI32V2::MOV_R_SR), S2)
-          .addReg(PI32V2::SP)
-          .setMIFlag(Flag);
-      BuildMI(MBB, I, DL, TII.get(PI32V2::ADD_RRR_L), S1)
-          .addReg(S1, RegState::Kill)
-          .addReg(S2, RegState::Kill)
-          .setMIFlag(Flag);
-      BuildMI(MBB, I, DL, TII.get(PI32V2::MOV_SR_R), PI32V2::SP)
-          .addReg(S1, RegState::Kill)
-          .setMIFlag(Flag);
-      return;
-    }
-  }
+                     int64_t Amount, MachineInstr::MIFlag Flag) {
   while (Amount) {
     int64_t Step = Amount < -4096 ? -4096 : Amount > 4092 ? 4092 : Amount;
     BuildMI(MBB, I, DL, TII.get(PI32V2::ADD_SP_I_L)).addImm(Step).setMIFlag(Flag);
@@ -248,8 +208,7 @@ void PI32V2FrameLowering::emitPrologue(MachineFunction &MF,
   uint64_t StackSize = alignTo(MFI.getStackSize(), getStackAlign());
   MFI.setStackSize(StackSize);
   int64_t Rest = int64_t(StackSize) - savedBytes(MF) - varArgsBytes(MF);
-  adjustSP(MBB, I, DL, TII, -Rest, MachineInstr::FrameSetup,
-           MFI.getCalleeSavedInfo());
+  adjustSP(MBB, I, DL, TII, -Rest, MachineInstr::FrameSetup);
   if (hasFP(MF))
     BuildMI(MBB, I, DL, TII.get(PI32V2::MOV_R_SR), PI32V2::R7)
         .addReg(PI32V2::SP)
@@ -270,8 +229,7 @@ void PI32V2FrameLowering::emitEpilogue(MachineFunction &MF,
     BuildMI(MBB, I, DL, TII.get(PI32V2::MOV_SR_R), PI32V2::SP)
         .addReg(PI32V2::R7)
         .setMIFlag(MachineInstr::FrameDestroy);
-  adjustSP(MBB, I, DL, TII, Rest, MachineInstr::FrameDestroy,
-           MFI.getCalleeSavedInfo());
+  adjustSP(MBB, I, DL, TII, Rest, MachineInstr::FrameDestroy);
   // The pushed argument registers, after the saved registers' pop.
   if (unsigned VA = varArgsBytes(MF))
     adjustSP(MBB, MBB.getFirstTerminator(), DL, TII, VA,
