@@ -133,6 +133,10 @@ PI32V2TargetLowering::PI32V2TargetLowering(const TargetMachine &TM,
   // 64-bit rotates: ror.pi / ror.pr (ReplaceNodeResults)
   for (unsigned Op : {ISD::ROTR, ISD::ROTL})
     setOperationAction(Op, MVT::i64, Custom);
+  // 64-bit relational compares: both words subtracted, one flag tested
+  // (lowerCompare64)
+  for (unsigned Op : {ISD::SETCC, ISD::BR_CC, ISD::SELECT_CC})
+    setOperationAction(Op, MVT::i64, Custom);
   setTargetDAGCombine({ISD::BR_CC, ISD::SELECT_CC, ISD::OR, ISD::FSHR, ISD::FSHL});
   setOperationAction(ISD::VASTART, MVT::Other, Custom);
   setOperationAction(ISD::RETURNADDR, MVT::i32, Custom);
@@ -215,7 +219,12 @@ SDValue PI32V2TargetLowering::LowerOperation(SDValue Op,
   case ISD::UREM:
   case ISD::SREM:
     return SDValue();
+  case ISD::SETCC:
+  case ISD::BR_CC:
+    return lowerCompare64(Op, DAG);
   case ISD::SELECT_CC:
+    if (Op.getOperand(0).getValueType() == MVT::i64)
+      return lowerCompare64(Op, DAG);
     return lowerSelectCC(Op, DAG);
   case ISD::BR_JT: {
     // the index and the table, for PseudoBRJT (tbb/tbh as JieLi's compiler)
@@ -350,6 +359,26 @@ static bool rewriteRangeCheck(SDValue &LHS, SDValue &RHS, ISD::CondCode &CC,
   return true;
 }
 
+// ((x >> n) & m) == 0 is (x & (m << n)) == 0: a bit test needs no shift.
+static bool rewriteShiftedBit(SDValue &LHS, SDValue RHS, ISD::CondCode CC,
+                              SelectionDAG &DAG, const SDLoc &DL) {
+  if (!isNullConstant(RHS) || !ISD::isIntEqualitySetCC(CC) ||
+      LHS.getValueType() != MVT::i32 || LHS.getOpcode() != ISD::AND ||
+      LHS.getOperand(0).getOpcode() != ISD::SRL)
+    return false;
+  auto *M = dyn_cast<ConstantSDNode>(LHS.getOperand(1));
+  auto *S = dyn_cast<ConstantSDNode>(LHS.getOperand(0).getOperand(1));
+  if (!M || !S || S->getZExtValue() >= 32 ||
+      !isUInt<32>(M->getZExtValue() << S->getZExtValue()))
+    return false;
+  uint32_t Mask = M->getZExtValue() << S->getZExtValue();
+  if (!PI32V2::modImmRawFor(Mask))
+    return false;
+  LHS = DAG.getNode(ISD::AND, DL, MVT::i32, LHS.getOperand(0).getOperand(0),
+                    DAG.getConstant(Mask, DL, MVT::i32));
+  return true;
+}
+
 // Adjust a relational compare against a non-encodable constant B to B +/- 1
 // when that boundary is encodable as an immediate (e.g. x <= 65535 -> x < 65536).
 // Called only when lowering into a target node so DAGCombiner cannot undo it.
@@ -389,6 +418,72 @@ static void adjustCmpModImmBoundary(SDValue &RHS, ISD::CondCode &CC,
     RHS = DAG.getConstant(uint32_t(SB - 1), DL, MVT::i32);
     CC = CC == ISD::SETGE ? ISD::SETGT : ISD::SETLE;
   }
+}
+
+// A 64-bit <, <=, > or >= as JieLi's compiler does it: subtract the words
+// with the borrow, read psr once and test a bit: C (no borrow) unsigned, N ^ V
+// signed. The generic expansion makes three conditional moves of it.
+// Null for one the generic expansion does with a single word.
+SDValue PI32V2TargetLowering::lowerCompare64(SDValue Op,
+                                             SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  unsigned Opc = Op.getOpcode();
+  unsigned L = Opc == ISD::BR_CC ? 2 : 0;
+  SDValue A = Op.getOperand(L), B = Op.getOperand(L + 1);
+  ISD::CondCode CC =
+      cast<CondCodeSDNode>(Op.getOperand(Opc == ISD::BR_CC   ? 1
+                                         : Opc == ISD::SETCC ? 2
+                                                             : 4))
+          ->get();
+  if (A.getValueType() != MVT::i64 || ISD::isIntEqualitySetCC(CC))
+    return SDValue();
+  bool Signed = ISD::isSignedIntSetCC(CC);
+  // a > b is b < a; against a constant a >= b + 1 (it cannot overflow: such
+  // a compare was folded).
+  if (CC == ISD::SETGT || CC == ISD::SETUGT || CC == ISD::SETLE ||
+      CC == ISD::SETULE) {
+    if (auto *C = dyn_cast<ConstantSDNode>(B);
+        C && !(Signed ? C->getAPIntValue().isMaxSignedValue()
+                      : C->getAPIntValue().isMaxValue())) {
+      B = DAG.getConstant(C->getAPIntValue() + 1, DL, MVT::i64);
+      CC = CC == ISD::SETGT    ? ISD::SETGE
+           : CC == ISD::SETUGT ? ISD::SETUGE
+           : CC == ISD::SETLE  ? ISD::SETLT
+                               : ISD::SETULT;
+    } else {
+      std::swap(A, B);
+      CC = ISD::getSetCCSwappedOperands(CC);
+    }
+  }
+  if (auto *C = dyn_cast<ConstantSDNode>(B);
+      C && Lo_32(C->getZExtValue()) == 0)
+    return SDValue(); // only the high words count
+  auto [ALo, AHi] = DAG.SplitScalar(A, DL, MVT::i32, MVT::i32);
+  auto [BLo, BHi] = DAG.SplitScalar(B, DL, MVT::i32, MVT::i32);
+  SDValue F = DAG.getNode(PI32V2ISD::CMP64, DL, MVT::i32, ALo, BLo, AHi, BHi);
+  bool Less = CC == ISD::SETLT || CC == ISD::SETULT;
+  auto Shr = [&](SDValue V, unsigned N) {
+    return DAG.getNode(ISD::SRL, DL, MVT::i32, V,
+                       DAG.getShiftAmountConstant(N, MVT::i32, DL));
+  };
+  if (Signed) // psr: N Z C V in bits 3..0
+    F = DAG.getNode(ISD::XOR, DL, MVT::i32, F, Shr(F, 3));
+  if (Opc == ISD::SETCC) {
+    SDValue One = DAG.getConstant(1, DL, MVT::i32);
+    SDValue R = DAG.getNode(ISD::AND, DL, MVT::i32, Signed ? F : Shr(F, 1), One);
+    if (Signed != Less) // bit 0 is a < b signed, a >= b unsigned
+      R = DAG.getNode(ISD::XOR, DL, MVT::i32, R, One);
+    return DAG.getZExtOrTrunc(R, DL, Op.getValueType());
+  }
+  SDValue Bit = DAG.getNode(ISD::AND, DL, MVT::i32, F,
+                            DAG.getConstant(Signed ? 1 : 2, DL, MVT::i32));
+  SDValue Zero = DAG.getConstant(0, DL, MVT::i32);
+  SDValue Test = DAG.getCondCode(Signed == Less ? ISD::SETNE : ISD::SETEQ);
+  if (Opc == ISD::BR_CC)
+    return DAG.getNode(ISD::BR_CC, DL, MVT::Other, Op.getOperand(0), Test, Bit,
+                       Zero, Op.getOperand(4));
+  return DAG.getNode(ISD::SELECT_CC, DL, Op.getValueType(), Bit, Zero,
+                     Op.getOperand(2), Op.getOperand(3), Test);
 }
 
 SDValue PI32V2TargetLowering::lowerSelectCC(SDValue Op,
@@ -529,7 +624,8 @@ SDValue PI32V2TargetLowering::PerformDAGCombine(SDNode *N,
   case ISD::BR_CC: {
     ISD::CondCode CC = cast<CondCodeSDNode>(N->getOperand(1))->get();
     SDValue LHS = N->getOperand(2), RHS = N->getOperand(3);
-    if (!rewriteRangeCheck(LHS, RHS, CC, DAG, DL))
+    if (!rewriteShiftedBit(LHS, RHS, CC, DAG, DL) &&
+        !rewriteRangeCheck(LHS, RHS, CC, DAG, DL))
       return SDValue();
     return DAG.getNode(ISD::BR_CC, DL, MVT::Other, N->getOperand(0),
                        DAG.getCondCode(CC), LHS, RHS, N->getOperand(4));
@@ -537,7 +633,8 @@ SDValue PI32V2TargetLowering::PerformDAGCombine(SDNode *N,
   case ISD::SELECT_CC: {
     ISD::CondCode CC = cast<CondCodeSDNode>(N->getOperand(4))->get();
     SDValue LHS = N->getOperand(0), RHS = N->getOperand(1);
-    if (!rewriteRangeCheck(LHS, RHS, CC, DAG, DL))
+    if (!rewriteShiftedBit(LHS, RHS, CC, DAG, DL) &&
+        !rewriteRangeCheck(LHS, RHS, CC, DAG, DL))
       return SDValue();
     return DAG.getNode(ISD::SELECT_CC, DL, N->getValueType(0), LHS, RHS,
                        N->getOperand(2), N->getOperand(3), DAG.getCondCode(CC));

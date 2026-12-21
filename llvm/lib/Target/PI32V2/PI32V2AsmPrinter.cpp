@@ -368,23 +368,6 @@ void PI32V2AsmPrinter::emitSelect(const MachineInstr *MI) {
   ImmB |= And;
   if (!ImmT && MI->getOperand(3).getReg() == Dst)
     return; // both values in one register
-  unsigned Opener;
-  if (And)
-    Opener = MI->getOperand(5).getImm() == ISD::SETEQ ? PI32V2::IF_EQ_AND_RM
-                                                      : PI32V2::IF_NE_AND_RM;
-  else {
-    unsigned CC = MI->getOperand(5).getImm();
-    unsigned Br = PI32V2::branchForCond(CC);
-    if (ImmB) {
-      int64_t V = MI->getOperand(2).getImm();
-      bool Fits12 = (CC == ISD::SETUGE || CC == ISD::SETULT ||
-                     CC == ISD::SETUGT || CC == ISD::SETULE)
-                        ? isUInt<12>(V)
-                        : isInt<12>(V);
-      Br = Fits12 ? PI32V2::branchWithImm(Br) : PI32V2::branchWithModImm(Br);
-    }
-    Opener = PI32V2::openerForBranch(Br);
-  }
   MCInst Set;
   if (ImmT) {
     Set.setOpcode(PI32V2::LI_S16);
@@ -421,7 +404,7 @@ void PI32V2AsmPrinter::emitSelect(const MachineInstr *MI) {
     return;
   }
   MCInst If;
-  If.setOpcode(Opener);
+  If.setOpcode(PI32V2::openerForSelect(*MI));
   If.addOperand(MCOperand::createReg(A));
   If.addOperand(ImmB ? MCOperand::createImm(MI->getOperand(2).getImm())
                      : MCOperand::createReg(MI->getOperand(2).getReg()));

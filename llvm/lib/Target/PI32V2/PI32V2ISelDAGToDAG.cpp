@@ -512,6 +512,28 @@ void PI32V2DAGToDAGISel::Select(SDNode *N) {
     ReplaceNode(N, M);
     return;
   }
+  if (N->getOpcode() == PI32V2ISD::CMP64) {
+    // psr after a 64-bit subtract. A small constant is added negated: that
+    // sets C the same unless it is 0.
+    SDLoc DL(N);
+    SDVTList Sub = CurDAG->getVTList(MVT::i32, MVT::Glue);
+    SDValue ALo = N->getOperand(0), BLo = N->getOperand(1);
+    auto *C = dyn_cast<ConstantSDNode>(BLo);
+    int64_t Neg = C ? -int64_t(C->getSExtValue()) : 0;
+    bool Imm = Neg && isInt<14>(Neg);
+    if (Imm)
+      BLo = CurDAG->getSignedTargetConstant(Neg, DL, MVT::i32);
+    SDNode *Lo = CurDAG->getMachineNode(
+        Imm ? PI32V2::ADD_S14_RRI : PI32V2::SUB_RRR_L, DL, Sub, {ALo, BLo});
+    SDNode *Hi = CurDAG->getMachineNode(
+        PI32V2::SUBC_RRR, DL, Sub,
+        {N->getOperand(2), N->getOperand(3), SDValue(Lo, 1)});
+    SDNode *F = CurDAG->getMachineNode(
+        PI32V2::MOV_R_SR, DL, MVT::i32,
+        CurDAG->getRegister(PI32V2::PSR, MVT::i32), SDValue(Hi, 1));
+    ReplaceNode(N, F);
+    return;
+  }
   if (N->getOpcode() == PI32V2ISD::UDIV64 ||
       N->getOpcode() == PI32V2ISD::SDIV64 ||
       N->getOpcode() == PI32V2ISD::SHL64 ||

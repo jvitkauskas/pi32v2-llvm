@@ -56,6 +56,7 @@ public:
 private:
   const PI32V2InstrInfo *TII = nullptr;
   bool convert(MachineBasicBlock &B);
+  bool mergeSelects(MachineBasicBlock &B);
 };
 } // namespace
 
@@ -146,10 +147,25 @@ bool PI32V2::isIfOpener(unsigned Opc) {
 }
 
 // A select is an if block of its own when emitted.
-static bool isSelect(unsigned Opc) {
+bool PI32V2::isSelect(unsigned Opc) {
   return Opc == PI32V2::SELECT_AND || Opc == PI32V2::SELECT_ANDI ||
          Opc == PI32V2::SELECT_CC || Opc == PI32V2::SELECT_CC_RI ||
          Opc == PI32V2::SELECT_CC_RRI || Opc == PI32V2::SELECT_CC_RII;
+}
+
+unsigned PI32V2::openerForSelect(const MachineInstr &MI) {
+  unsigned Opc = MI.getOpcode(), CC = MI.getOperand(5).getImm();
+  if (Opc == PI32V2::SELECT_AND || Opc == PI32V2::SELECT_ANDI)
+    return CC == ISD::SETEQ ? PI32V2::IF_EQ_AND_RM : PI32V2::IF_NE_AND_RM;
+  unsigned Br = PI32V2::branchForCond(CC);
+  if (Opc == PI32V2::SELECT_CC_RI || Opc == PI32V2::SELECT_CC_RII) {
+    // 12 bits, unsigned for an unsigned compare, or a modified immediate
+    int64_t V = MI.getOperand(2).getImm();
+    bool Fits12 = ISD::isUnsignedIntSetCC(ISD::CondCode(CC)) ? isUInt<12>(V)
+                                                             : isInt<12>(V);
+    Br = Fits12 ? PI32V2::branchWithImm(Br) : PI32V2::branchWithModImm(Br);
+  }
+  return PI32V2::openerForBranch(Br);
 }
 
 // The instructions of a part: each emits exactly one instruction; only the
@@ -164,7 +180,7 @@ static bool partCount(MachineBasicBlock &MBB, bool AllowLastExit,
     if (MI.isMetaInstruction() || MI.isInlineAsm() || MI.isBundle() ||
         MI.isCFIInstruction() || MI.isConditionalBranch() ||
         MI.isIndirectBranch() || // a switch's table follows it
-        PI32V2::isIfOpener(MI.getOpcode()) || isSelect(MI.getOpcode()) ||
+        PI32V2::isIfOpener(MI.getOpcode()) || PI32V2::isSelect(MI.getOpcode()) ||
         MI.getOpcode() == PI32V2::PseudoTRAP) // btbclr, then a goto
       return false;
     if (Last && Last->isTerminator())
@@ -331,6 +347,64 @@ bool PI32V2IfBlocks::convert(MachineBasicBlock &B) {
   return true;
 }
 
+// Neighbouring selects on one condition (the words of a 64-bit value, a pair of
+// results) become one block: if (a cc b) { d1 = t1; d2 = t2 }.
+bool PI32V2IfBlocks::mergeSelects(MachineBasicBlock &B) {
+  const TargetRegisterInfo &TRI = TII->getRegisterInfo();
+  bool Changed = false;
+  for (auto I = B.begin(); I != B.end();) {
+    MachineInstr &First = *I++;
+    if (!PI32V2::isSelect(First.getOpcode()))
+      continue;
+    unsigned Opener = PI32V2::openerForSelect(First);
+    const MachineOperand &L = First.getOperand(1), &R = First.getOperand(2);
+    SmallVector<MachineInstr *, 4> Run = {&First};
+    for (; I != B.end() && Run.size() < 4; ++I) {
+      if (I->isDebugInstr())
+        continue;
+      // The condition is read once: it must not change on the way.
+      Register D = Run.back()->getOperand(0).getReg();
+      if (!PI32V2::isSelect(I->getOpcode()) ||
+          PI32V2::openerForSelect(*I) != Opener ||
+          !I->getOperand(1).isIdenticalTo(L) ||
+          !I->getOperand(2).isIdenticalTo(R) ||
+          TRI.regsOverlap(D, L.getReg()) ||
+          (R.isReg() && TRI.regsOverlap(D, R.getReg())))
+        break;
+      Run.push_back(&*I);
+    }
+    // (one with both values in its register is no instruction)
+    SmallVector<MachineInstr *, 4> Moves;
+    for (MachineInstr *S : Run)
+      if (S->getOperand(3).isImm() ||
+          S->getOperand(3).getReg() != S->getOperand(0).getReg())
+        Moves.push_back(S);
+    if (Moves.size() < 2)
+      continue;
+    auto If = BuildMI(B, First, First.getDebugLoc(), TII->get(Opener))
+                  .addReg(L.getReg());
+    if (R.isReg())
+      If.addReg(R.getReg());
+    else
+      If.addImm(R.getImm());
+    If.addImm(Moves.size()).addImm(0);
+    for (MachineInstr *S : Moves) {
+      const MachineOperand &V = S->getOperand(3);
+      auto Set = BuildMI(B, First, S->getDebugLoc(),
+                         TII->get(V.isImm() ? PI32V2::LI_S16 : PI32V2::MOV_RR),
+                         S->getOperand(0).getReg());
+      if (V.isImm())
+        Set.addImm(V.getImm());
+      else
+        Set.addReg(V.getReg(), getUndefRegState(V.isUndef()));
+    }
+    for (MachineInstr *S : Run)
+      S->eraseFromParent();
+    Changed = true;
+  }
+  return Changed;
+}
+
 bool PI32V2IfBlocks::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))
     return false;
@@ -339,5 +413,7 @@ bool PI32V2IfBlocks::runOnMachineFunction(MachineFunction &MF) {
   for (auto I = MF.begin(); I != MF.end(); ++I)
     while (convert(*I))
       Changed = true;
+  for (MachineBasicBlock &B : MF)
+    Changed |= mergeSelects(B);
   return Changed;
 }

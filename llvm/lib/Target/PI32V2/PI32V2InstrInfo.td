@@ -35,6 +35,9 @@ def PI32V2srl64 : SDNode<"PI32V2ISD::SRL64", SDT_PI32V2Div64>;
 def PI32V2sra64 : SDNode<"PI32V2ISD::SRA64", SDT_PI32V2Div64>;
 def PI32V2ror64 : SDNode<"PI32V2ISD::ROR64", SDT_PI32V2Div64>;
 def PI32V2sdiv64 : SDNode<"PI32V2ISD::SDIV64", SDT_PI32V2Div64>;
+// psr after subtracting two 64-bit values: low words, then high words
+def SDT_PI32V2Cmp64 : SDTypeProfile<1, 4, [SDTCisVT<0, i32>, SDTCisVT<1, i32>, SDTCisVT<2, i32>, SDTCisVT<3, i32>, SDTCisVT<4, i32>]>;
+def PI32V2cmp64 : SDNode<"PI32V2ISD::CMP64", SDT_PI32V2Cmp64>;
 // a switch: the index and the jump table
 def SDT_PI32V2BrJT : SDTypeProfile<0, 2, [SDTCisVT<0, i32>, SDTCisVT<1, i32>]>;
 def PI32V2brjt : SDNode<"PI32V2ISD::BRJT", SDT_PI32V2BrJT, [SDNPHasChain]>;
