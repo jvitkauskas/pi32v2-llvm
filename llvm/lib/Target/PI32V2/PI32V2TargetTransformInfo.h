@@ -117,15 +117,16 @@ public:
     return TTI::AMK_PostIndexed;
   }
 
-  // Unrolled copies cost code and save only the loop's branch: two thirds of
-  // LLVM's limit. Over 609 firmware sources that is 4.3 % less code at -O2;
-  // on the FM-1 loops ran as fast (a 16-tap filter needs more than 60 to
-  // unroll). A loop that wants more has the pragma, which this leaves alone.
+  // Unrolled copies cost code and save only the loop's branch: five sixths of
+  // LLVM's limit. Over 609 firmware sources that is 2.3 % less code at -O2, and
+  // on the FM-1 the LOOM-8 synthesizer's audio code was fastest with it: at two
+  // thirds some of its loops took 2-3 % longer. A loop that wants more has the
+  // pragma, which this leaves alone.
   void getUnrollingPreferences(Loop *L, ScalarEvolution &SE,
                                TTI::UnrollingPreferences &UP,
                                OptimizationRemarkEmitter *ORE) const override {
     BaseT::getUnrollingPreferences(L, SE, UP, ORE);
-    UP.Threshold = UP.Threshold * 2 / 3;
+    UP.Threshold = UP.Threshold * 5 / 6;
   }
 
   // The loop optimizer sees the modes the instructions have; CodeGenPrepare

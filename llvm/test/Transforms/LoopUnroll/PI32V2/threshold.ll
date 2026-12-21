@@ -1,6 +1,6 @@
 ; RUN: opt -mtriple=pi32v2 -mcpu=r3 -passes='loop-unroll<O2>' -S < %s | FileCheck %s
 
-; Full unrolling stops at two thirds of LLVM's size limit: 16 copies are over
+; Full unrolling stops at five sixths of LLVM's size limit: 16 copies are over
 ; it (LLVM's limit would take them), 4 are not.
 
 ; CHECK-LABEL: @four(
@@ -36,7 +36,8 @@ loop:
   %a = mul i32 %v, 77
   %b = xor i32 %a, %v
   %e = add i32 %b, 5
-  %f = xor i32 %e, %i
+  %w = mul i32 %e, %v
+  %f = xor i32 %w, %i
   store i32 %f, ptr %h
   %n = add nuw nsw i32 %i, 1
   %c = icmp eq i32 %n, 16
