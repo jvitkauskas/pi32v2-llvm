@@ -45,6 +45,7 @@ unsigned branchWithImm(unsigned Br);
 unsigned branchWithModImm(unsigned Br);
 } // namespace PI32V2
 void initializePI32V2AsmPrinterPass(PassRegistry &);
+void initializePI32V2IfBlocksPass(PassRegistry &);
 void initializePI32V2SizeReducePass(PassRegistry &);
 void initializePI32V2ExpandPairFramePass(PassRegistry &);
 void initializePI32V2PacketizePass(PassRegistry &);

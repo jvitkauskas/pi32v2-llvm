@@ -93,6 +93,11 @@ public:
                      MachineBasicBlock::iterator &It, MachineFunction &MF,
                      outliner::Candidate &C) const override;
 
+  /// Reg, defined at To until now, is about to be defined at From: a debug
+  /// value between the two that names it meant the old contents, and becomes
+  /// undefined.
+  void endDebugValues(MachineBasicBlock::iterator From,
+                      MachineBasicBlock::iterator To, Register Reg) const;
   /// The conditional branch of the inverse condition, or 0.
   static unsigned inverseBranch(unsigned Opc);
   static bool isCondBranch(unsigned Opc) { return inverseBranch(Opc) != 0; }

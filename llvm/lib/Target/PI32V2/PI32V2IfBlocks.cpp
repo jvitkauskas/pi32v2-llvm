@@ -62,6 +62,8 @@ private:
 
 char PI32V2IfBlocks::ID = 0;
 
+INITIALIZE_PASS(PI32V2IfBlocks, DEBUG_TYPE, "PI32V2 if blocks", false, false)
+
 FunctionPass *llvm::createPI32V2IfBlocksPass() { return new PI32V2IfBlocks(); }
 
 // The block opener for a compare-and-branch: the same condition, the same
@@ -390,6 +392,7 @@ bool PI32V2IfBlocks::mergeSelects(MachineBasicBlock &B) {
     If.addImm(Moves.size()).addImm(0);
     for (MachineInstr *S : Moves) {
       const MachineOperand &V = S->getOperand(3);
+      TII->endDebugValues(First, S, S->getOperand(0).getReg());
       auto Set = BuildMI(B, First, S->getDebugLoc(),
                          TII->get(V.isImm() ? PI32V2::LI_S16 : PI32V2::MOV_RR),
                          S->getOperand(0).getReg());
