@@ -1,11 +1,12 @@
-; RUN: llc -mtriple=pi32v2 -mcpu=r3 -O2 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=pi32v2 -mcpu=r3 -O2 -verify-machineinstrs -pre-RA-sched=list-ilp < %s | FileCheck %s
 ;
 ; A pair reloaded from [r7+n] is two word loads. After frame index elimination
 ; the second must not define the whole pair: size reduction then took the first
 ; half's load for a value nobody reads and renamed it to a low register, whose
 ; load is shorter, and the pair's low half kept its old value.
 ; Keep the first two addends outside the immediate encodings so their
-; registers maintain the pressure that forces the pair reload.
+; registers maintain the pressure that forces the pair reload (as does the
+; scheduler named above).
 
 ; CHECK-LABEL: f:
 ; CHECK:      r10 = [r7+[[#OFF:]]]

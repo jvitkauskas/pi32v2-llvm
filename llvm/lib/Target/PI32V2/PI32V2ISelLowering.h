@@ -166,6 +166,7 @@ private:
   void expandCopyFromPair(SDNode *N, SmallVectorImpl<SDValue> &Results,
                           SelectionDAG &DAG) const;
   SDValue lowerAddress(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerCompare64(SDValue Op, SelectionDAG &DAG) const;
   SDValue lowerSelectCC(SDValue Op, SelectionDAG &DAG) const;
 };
 } // namespace llvm

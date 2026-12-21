@@ -19,7 +19,9 @@
 #include "MCTargetDesc/PI32V2BaseInfo.h"
 #include "PI32V2Subtarget.h"
 #include "PI32V2TargetMachine.h"
+#include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
+#include "llvm/Analysis/ValueTracking.h"
 #include "llvm/CodeGen/BasicTTIImpl.h"
 #include "llvm/Support/MathExtras.h"
 #include <algorithm>
@@ -92,13 +94,39 @@ public:
   }
 
   // Loads and stores with the base stepped after them ([b++=n]), for size.
-  // For speed none: a pointer stepped for each access is a register for each
-  // array a loop reads, where one index and the bases do (Ripple's audio
-  // loops spilled them).
+  // For speed only in an inner loop over a single array: a pointer stepped
+  // for each access is a register for each array, where one index and the
+  // bases do (Ripple's audio loops spilled them).
   TTI::AddressingModeKind
   getPreferredAddressingMode(const Loop *L, ScalarEvolution *SE) const override {
-    return L->getHeader()->getParent()->hasOptSize() ? TTI::AMK_PostIndexed
-                                                     : TTI::AMK_None;
+    if (L->getHeader()->getParent()->hasOptSize())
+      return TTI::AMK_PostIndexed;
+    if (!L->isInnermost())
+      return TTI::AMK_None;
+    const Value *Array = nullptr;
+    for (const BasicBlock *BB : L->blocks())
+      for (const Instruction &I : *BB) {
+        const Value *P = getLoadStorePointerOperand(&I);
+        if (!P || L->isLoopInvariant(P))
+          continue;
+        const Value *Obj = getUnderlyingObject(P);
+        if (Array && Obj != Array)
+          return TTI::AMK_None;
+        Array = Obj;
+      }
+    return TTI::AMK_PostIndexed;
+  }
+
+  // Unrolled copies cost code and save only the loop's branch: five sixths of
+  // LLVM's limit. Over 609 firmware sources that is 2.3 % less code at -O2, and
+  // on the FM-1 the LOOM-8 synthesizer's audio code was fastest with it: at two
+  // thirds some of its loops took 2-3 % longer. A loop that wants more has the
+  // pragma, which this leaves alone.
+  void getUnrollingPreferences(Loop *L, ScalarEvolution &SE,
+                               TTI::UnrollingPreferences &UP,
+                               OptimizationRemarkEmitter *ORE) const override {
+    BaseT::getUnrollingPreferences(L, SE, UP, ORE);
+    UP.Threshold = UP.Threshold * 5 / 6;
   }
 
   // The loop optimizer sees the modes the instructions have; CodeGenPrepare

@@ -940,6 +940,7 @@ bool PI32V2SizeReduce::runOnMachineFunction(MachineFunction &MF) {
         if (!P)
           P = pairFor(D2, D1);
         if (P) {
+          TII->endDebugValues(It, Next, D2);
           BuildMI(MBB, A, A.getDebugLoc(), TII->get(PI32V2::LI_ZERO_PAIR), P);
           It = std::next(Next);
           A.eraseFromParent();
@@ -958,6 +959,7 @@ bool PI32V2SizeReduce::runOnMachineFunction(MachineFunction &MF) {
           }
           if (DstP && SrcP && DstP != SrcP) {
             bool Kill = A.getOperand(1).isKill() && B.getOperand(1).isKill();
+            TII->endDebugValues(It, Next, D2);
             BuildMI(MBB, A, A.getDebugLoc(), TII->get(PI32V2::MOV_PAIR), DstP)
                 .addReg(SrcP, getKillRegState(Kill));
             It = std::next(Next);

@@ -39,6 +39,7 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializePI32V2Target() {
   RegisterTargetMachine<PI32V2TargetMachine> X(getThePI32V2Target());
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializePI32V2AsmPrinterPass(PR);
+  initializePI32V2IfBlocksPass(PR);
   initializePI32V2SizeReducePass(PR);
   initializePI32V2ExpandPairFramePass(PR);
   initializePI32V2PacketizePass(PR);

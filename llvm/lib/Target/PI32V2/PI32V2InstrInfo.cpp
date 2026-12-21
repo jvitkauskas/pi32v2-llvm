@@ -816,3 +816,15 @@ MachineBasicBlock::iterator PI32V2InstrInfo::insertOutlinedCall(
   It = MBB.insert(It, Call);
   return It;
 }
+
+void PI32V2InstrInfo::endDebugValues(MachineBasicBlock::iterator From,
+                                     MachineBasicBlock::iterator To,
+                                     Register Reg) const {
+  for (MachineInstr &MI : make_range(From, To))
+    if (MI.isDebugValue() &&
+        any_of(MI.debug_operands(), [&](const MachineOperand &MO) {
+          return MO.isReg() && MO.getReg() &&
+                 getRegisterInfo().regsOverlap(MO.getReg(), Reg);
+        }))
+      MI.setDebugValueUndef();
+}
