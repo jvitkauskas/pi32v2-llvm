@@ -619,6 +619,10 @@ bool PI32V2InstrInfo::isShortMemory(const MachineInstr &MI) {
 //          stack by a word while the sequence runs, so nothing in it may
 //          use sp, and none of its calls may take arguments on the stack.
 //
+// Only a Tail may move sp or make r7 the frame base. In a function that
+// returns, no call-frame information would be right both at the call and in it
+// (PI32V2FrameInfo.cpp); there is next to nothing to save by it.
+//
 // A sequence that ends in a return may have calls in it as it is: its
 // function saved rets before it, and the return takes that.
 //
@@ -690,6 +694,11 @@ PI32V2InstrInfo::getOutliningCandidateInfo(
   outliner::Candidate &First = RepeatedSequenceLocs[0];
   const MachineInstr &Last = First.back();
   bool InnerCalls = false, UsesSP = false;
+  bool MovesFrame = llvm::any_of(First, [&](const MachineInstr &MI) {
+    return (!MI.isCall() && MI.modifiesRegister(PI32V2::SP, &RI)) ||
+           (MI.getOpcode() == PI32V2::MOV_R_SR &&
+            MI.getFlag(MachineInstr::FrameSetup));
+  });
   for (const MachineInstr &MI : First) {
     if (&MI == &Last)
       break;
@@ -706,6 +715,8 @@ PI32V2InstrInfo::getOutliningCandidateInfo(
   if (isReturnLike(Last)) {
     Kind = OutlineTail;
     FrameOverhead = 0;
+  } else if (MovesFrame) {
+    return std::nullopt;
   } else if (Last.getOpcode() == PI32V2::PseudoCALL && !InnerCalls) {
     Kind = OutlineThunk;
     FrameOverhead = 0;

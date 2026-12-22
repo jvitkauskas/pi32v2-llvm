@@ -32,6 +32,7 @@
 #include "llvm/CodeGen/MachineModuleInfo.h"
 #include "llvm/MC/MCDwarf.h"
 #include <array>
+#include <optional>
 
 using namespace llvm;
 
@@ -62,6 +63,10 @@ public:
   static char ID;
   PI32V2FrameInfo() : MachineFunctionPass(ID) {}
   bool runOnMachineFunction(MachineFunction &MF) override;
+  bool doInitialization(Module &M) override {
+    Entries.clear();
+    return MachineFunctionPass::doInitialization(M);
+  }
   StringRef getPassName() const override {
     return "PI32V2 call-frame information";
   }
@@ -73,13 +78,10 @@ public:
 
 private:
   bool Interrupt = false;
-  // Of the outlined functions seen so far: the state on entry, and what a call
-  // of one does to its caller's frame.
+  // The state on entry to outlined functions.
   DenseMap<const Function *, FrameState> Entries;
-  DenseMap<const Function *, SmallVector<FrameOp, 2>> Effects;
   void step(const FrameOp &Op, FrameState &S) const;
-  FrameState entryOfOutlined(const MachineFunction &MF) const;
-  ArrayRef<FrameOp> effectOfCall(const MachineInstr &MI);
+  FrameState entryOfOutlined(const MachineFunction &MF);
   void describe(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
                 const FrameState &From, const FrameState &To) const;
 };
@@ -172,52 +174,25 @@ void PI32V2FrameInfo::step(const FrameOp &Op, FrameState &S) const {
     S.Offset -= Op.Bytes;
 }
 
-static const Function *callee(const MachineInstr &MI, unsigned Opc) {
-  if (MI.getOpcode() != Opc || !MI.getOperand(0).isGlobal())
-    return nullptr;
-  return dyn_cast<Function>(MI.getOperand(0).getGlobal());
-}
-
-// The machine outliner can move part of a prologue or epilogue into a function:
-// calling it moves sp, or makes r7 the frame base.
-ArrayRef<FrameOp> PI32V2FrameInfo::effectOfCall(const MachineInstr &MI) {
-  const Function *F = callee(MI, PI32V2::PseudoCALL);
-  if (!F)
-    return {};
-  auto It = Effects.find(F);
-  if (It != Effects.end())
-    return It->second;
-  const MachineFunction *MF =
-      getAnalysis<MachineModuleInfoWrapperPass>().getMMI().getMachineFunction(
-          *F);
-  if (!MF || !MF->isOutlined())
-    return {};
-  SmallVector<FrameOp, 2> Ops;
-  for (const MachineInstr &I : MF->front()) {
-    FrameOp Op = frameOp(I);
-    if (Op.Kind == FrameOp::Push && Op.Mask >> FrameState::Rets) {
-      Ops.clear(); // a frame of its own: balanced
-      break;
-    }
-    if (Op.Kind != FrameOp::None)
-      Ops.push_back(Op);
-    append_range(Ops, SmallVector<FrameOp, 2>(effectOfCall(I)));
-  }
-  return Effects[F] = Ops;
-}
-
-// The state on entry to an outlined function, which can hold the end of its
-// callers' epilogues: it follows from what the function releases, as sp is the
-// CFA at the return.
-FrameState PI32V2FrameInfo::entryOfOutlined(const MachineFunction &MF) const {
+// The state on entry to an outlined function. One that a goto reaches can be
+// the end of its users' epilogues: the state follows from what the function
+// releases, as sp is the CFA at the return. (One that is called leaves sp as it
+// was, so the same reckoning gives the state of any function's entry.)
+FrameState PI32V2FrameInfo::entryOfOutlined(const MachineFunction &MF) {
+  auto Known = Entries.find(&MF.getFunction());
+  if (Known != Entries.end())
+    return Known->second;
   FrameState S;
+  std::optional<int> R7At; // where it makes r7 the frame base itself
   int Pos = 0; // sp, from its value on entry (or from r7)
   SmallVector<std::pair<unsigned, int>, 16> Pops;
   for (const MachineInstr &MI : MF.front()) {
     FrameOp Op = frameOp(MI);
     switch (Op.Kind) {
     case FrameOp::None:
+      break;
     case FrameOp::ToR7:
+      R7At = Pos;
       break;
     case FrameOp::Push:
       Pos -= Op.Bytes;
@@ -225,7 +200,7 @@ FrameState PI32V2FrameInfo::entryOfOutlined(const MachineFunction &MF) const {
     case FrameOp::Pop:
       for (unsigned R = 0, At = Pos; R < S.Saved.size(); ++R)
         if (Op.Mask >> R & 1) {
-          if (R > 3 && Pos >= 0) // (below: its own push)
+          if (R > 3)
             Pops.push_back({R, At});
           At += 4;
         }
@@ -235,20 +210,38 @@ FrameState PI32V2FrameInfo::entryOfOutlined(const MachineFunction &MF) const {
       Pos += Op.Bytes;
       break;
     case FrameOp::FromR7:
-      S.FromR7 = true;
-      Pos = 0;
+      S.FromR7 |= !R7At;
+      Pos = R7At.value_or(0);
       break;
     }
-    auto It = Entries.find(callee(MI, PI32V2::PseudoTAIL));
-    if (It != Entries.end()) {
-      Pos += It->second.Offset;
-      S.Saved = It->second.Saved;
+    if (MI.getOpcode() != PI32V2::PseudoTAIL || !MI.getOperand(0).isGlobal())
+      continue;
+    // it ends in a goto to another one
+    const auto *F = dyn_cast<Function>(MI.getOperand(0).getGlobal());
+    const MachineFunction *Next =
+        F ? getAnalysis<MachineModuleInfoWrapperPass>()
+                .getMMI()
+                .getMachineFunction(*F)
+          : nullptr;
+    auto It = Entries.find(F);
+    if (It != Entries.end() || (Next && Next->isOutlined())) {
+      FrameState End =
+          It != Entries.end() ? It->second : entryOfOutlined(*Next);
+      if (End.FromR7) {
+        S.FromR7 |= !R7At;
+        Pos = R7At.value_or(0);
+      }
+      Pos += End.Offset;
+      S.Saved = End.Saved;
     }
   }
   S.Offset = Pos;
   for (auto [R, At] : Pops)
     S.Saved[R] = At - Pos;
-  return S;
+  for (int &At : S.Saved)
+    if (At < -S.Offset)
+      At = FrameState::NotSaved; // by a push of its own, later
+  return Entries[&MF.getFunction()] = S;
 }
 
 // Directives that make the state To where it was From.
@@ -291,7 +284,7 @@ bool PI32V2FrameInfo::runOnMachineFunction(MachineFunction &MF) {
   Interrupt = F.hasFnAttribute("interrupt");
   FrameState Entry;
   if (MF.isOutlined())
-    Entries[&F] = Entry = entryOfOutlined(MF);
+    Entry = entryOfOutlined(MF);
 
   // The state on entry to each block. A block nothing leads to (a landing pad,
   // an asm goto's target) has the frame of the function's body: that of the end
@@ -305,16 +298,8 @@ bool PI32V2FrameInfo::runOnMachineFunction(MachineFunction &MF) {
     for (MachineInstr &MI : make_early_inc_range(MBB)) {
       if (MI.isDebugInstr() || MI.isCFIInstruction())
         continue;
-      FrameState Before = S;
+      const FrameState Before = S;
       step(frameOp(MI), S);
-      // During a call of an outlined piece, its return is what counts: the
-      // caller's frame as it is then, sp the CFA the piece has.
-      ArrayRef<FrameOp> Ops = effectOfCall(MI);
-      for (const FrameOp &Op : Ops) {
-        step(Op, S);
-        if (Op.Kind != FrameOp::ToR7)
-          step(Op, Before);
-      }
       Fn(MI, Before);
       // An if block changes the frame only to return.
       if (InIf && --InIf == 0)
