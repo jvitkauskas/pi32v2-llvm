@@ -15,7 +15,8 @@ Linux and macOS also `pi32v2-clang`, `pi32v2-ld`, `pi32v2-objcopy`, ...). clang 
 links compiler-rt's builtins, with [pi32v2-isa](https://github.com/jvitkauskas/pi32v2-isa)'s runtime
 (@ISA@), by itself. The C library is [picolibc](https://github.com/picolibc/picolibc) and the C++ library LLVM's
 libc++, without exceptions and threads (`-fno-exceptions`). Firmware brings its own start-up code and linker script
-and links with `-nostartfiles`. How to use it:
+and links with `-nostartfiles`. `-ffast-math` and `pi32v2_copex.h` give fast sine, exponential, logarithm and other
+functions by the AC791N's CORDIC instruction. How to use it:
 [TOOLCHAIN.md](https://github.com/jvitkauskas/pi32v2-isa/blob/main/docs/TOOLCHAIN.md).
 
 macOS marks downloads from a browser as quarantined; `xattr -dr com.apple.quarantine pi32v2-llvm-@VERSION@-macos-*`
