@@ -56,10 +56,13 @@ static bool manyWide(const MachineBasicBlock *MBB) {
 // instructions). For size it measures a little smaller, so it stays there,
 // except where 64-bit values fill the registers: the order for the least
 // register pressure (SHAKE's permutation at -Os: 13 % smaller, and 21300
-// cycles instead of 25800 on the FM-1).
+// cycles instead of 25800 on the FM-1). The ILP scheduler's time grows with the
+// square of the block (a table built by a constructor: 25000 instructions, 20
+// seconds), so a huge block is in source order for size too.
 static ScheduleDAGSDNodes *createPI32V2DAGScheduler(SelectionDAGISel *IS,
                                                     CodeGenOptLevel OL) {
-  if (OL != CodeGenOptLevel::None && IS->MF->getFunction().hasOptSize())
+  if (OL != CodeGenOptLevel::None && IS->MF->getFunction().hasOptSize() &&
+      IS->CurDAG->allnodes_size() < 10000)
     return manyWide(IS->FuncInfo->MBB) ? createBURRListDAGScheduler(IS, OL)
                                        : createILPListDAGScheduler(IS, OL);
   return createSourceListDAGScheduler(IS, OL);
