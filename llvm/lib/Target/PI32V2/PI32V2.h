@@ -27,6 +27,7 @@ FunctionPass *createPI32V2SizeReducePass(bool LocalOnly = false);
 FunctionPass *createPI32V2Div64PreparePass();
 FunctionPass *createPI32V2AlignAllocasPass();
 FunctionPass *createPI32V2ExpandPairFramePass();
+FunctionPass *createPI32V2FrameInfoPass();
 
 namespace PI32V2 {
 // An `if (...) {` block opener (PI32V2IfBlocks.cpp).
@@ -45,6 +46,7 @@ unsigned branchWithImm(unsigned Br);
 unsigned branchWithModImm(unsigned Br);
 } // namespace PI32V2
 void initializePI32V2AsmPrinterPass(PassRegistry &);
+void initializePI32V2FrameInfoPass(PassRegistry &);
 void initializePI32V2IfBlocksPass(PassRegistry &);
 void initializePI32V2SizeReducePass(PassRegistry &);
 void initializePI32V2ExpandPairFramePass(PassRegistry &);

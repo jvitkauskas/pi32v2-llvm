@@ -11,6 +11,7 @@
 #include "PI32V2MCAsmInfo.h"
 #include "TargetInfo/PI32V2TargetInfo.h"
 #include "llvm/MC/MCAsmInfo.h"
+#include "llvm/MC/MCDwarf.h"
 #include "llvm/MC/MCInstrAnalysis.h"
 #include "llvm/MC/MCInstrInfo.h"
 #include "llvm/MC/MCObjectFileInfo.h"
@@ -34,7 +35,11 @@ using namespace llvm;
 static MCAsmInfo *createPI32V2MCAsmInfo(const MCRegisterInfo &MRI,
                                         const Triple &TT,
                                         const MCTargetOptions &Options) {
-  return new PI32V2MCAsmInfo(TT, Options);
+  MCAsmInfo *MAI = new PI32V2MCAsmInfo(TT, Options);
+  // On entry the caller's frame ends at sp.
+  MAI->addInitialFrameState(MCCFIInstruction::cfiDefCfa(
+      nullptr, MRI.getDwarfRegNum(PI32V2::SP, /*isEH=*/true), 0));
+  return MAI;
 }
 
 namespace {
