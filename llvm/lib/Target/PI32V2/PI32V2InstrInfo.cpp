@@ -7,14 +7,15 @@
 //===----------------------------------------------------------------------===//
 
 #include "PI32V2InstrInfo.h"
-#include "PI32V2.h"
-#include "llvm/CodeGen/ISDOpcodes.h"
 #include "MCTargetDesc/PI32V2MCTargetDesc.h"
+#include "PI32V2.h"
 #include "PI32V2Subtarget.h"
+#include "llvm/CodeGen/ISDOpcodes.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineJumpTableInfo.h"
 #include "llvm/CodeGen/MachineMemOperand.h"
+#include "llvm/CodeGen/MachineModuleInfo.h"
 #include "llvm/CodeGen/MachineOutliner.h"
 #include "llvm/IR/Module.h"
 #include "llvm/MC/MCAsmInfo.h"
@@ -616,8 +617,9 @@ bool PI32V2InstrInfo::isShortMemory(const MachineInstr &MI) {
 //          which a function that makes calls has.
 //   Frame  anything else with calls in it: as Call, but the function saves
 //          rets around them, [--sp] = rets ... pc = [sp++]. That moves the
-//          stack by a word while the sequence runs, so nothing in it may
-//          use sp, and none of its calls may take arguments on the stack.
+//          stack by a word while the sequence runs, so nothing in it, or in an
+//          outlined function that it calls, may use sp, and none of its calls
+//          may take arguments on the stack.
 //
 // Only a Tail may move sp or make r7 the frame base. In a function that
 // returns, no call-frame information would be right both at the call and in it
@@ -644,6 +646,29 @@ static bool touchesRets(const MachineInstr &MI) {
       return true;
   return MI.getDesc().hasImplicitUseOfPhysReg(PI32V2::RETS) ||
          MI.getDesc().hasImplicitDefOfPhysReg(PI32V2::RETS);
+}
+
+// Whether MI is a call of (or goto to) an outlined function that works on the
+// stack of the function it came from.
+static bool usesSPThroughOutlined(const MachineModuleInfo &MMI,
+                                  const MachineInstr &MI) {
+  if ((MI.getOpcode() != PI32V2::PseudoCALL &&
+       MI.getOpcode() != PI32V2::PseudoTAIL) ||
+      !MI.getOperand(0).isGlobal())
+    return false;
+  const auto *F = dyn_cast<Function>(MI.getOperand(0).getGlobal());
+  const MachineFunction *MF = F ? MMI.getMachineFunction(*F) : nullptr;
+  if (!MF || !MF->isOutlined())
+    return false;
+  // (one with a frame of its own does not)
+  if (MF->front().front().getOpcode() == PI32V2::PUSH_RETS_RMASK)
+    return false;
+  const TargetRegisterInfo &TRI = *MF->getSubtarget().getRegisterInfo();
+  return llvm::any_of(MF->front(), [&](const MachineInstr &I) {
+    return I.isCall() ? usesSPThroughOutlined(MMI, I)
+                      : I.readsRegister(PI32V2::SP, &TRI) ||
+                            I.modifiesRegister(PI32V2::SP, &TRI);
+  });
 }
 
 bool PI32V2InstrInfo::isFunctionSafeToOutlineFrom(
@@ -710,6 +735,9 @@ PI32V2InstrInfo::getOutliningCandidateInfo(
              MI.modifiesRegister(PI32V2::SP, &RI))
       UsesSP = true;
   }
+  UsesSP |= llvm::any_of(First, [&](const MachineInstr &MI) {
+    return usesSPThroughOutlined(MMI, MI);
+  });
 
   unsigned Kind = OutlineCall, FrameOverhead = 2; // rts
   if (isReturnLike(Last)) {
@@ -795,6 +823,9 @@ void PI32V2InstrInfo::buildOutlinedFrame(
       if (!MO.isReg() || (MO.getReg() != PI32V2::RETS &&
                           !(MO.isImplicit() && MO.getReg() == PI32V2::SP)))
         Tail.add(MO);
+    // The callee returns through rets: a later round of the outliner must not
+    // put a call before this. (rets is reserved, so nothing else says so.)
+    Tail.addReg(PI32V2::RETS, RegState::Implicit);
     Call.eraseFromParent();
     End = Tail;
   } else {
@@ -808,6 +839,23 @@ void PI32V2InstrInfo::buildOutlinedFrame(
         !End->definesRegister(R, &RI))
       End->addOperand(MF, MachineOperand::CreateReg(R, /*isDef=*/false,
                                                     /*isImp=*/true));
+}
+
+// Whether an outlined function returns through the rets it is entered with,
+// and not one that it takes from the stack.
+static bool returnsThroughRets(const MachineBasicBlock &MBB) {
+  for (const MachineInstr &MI : MBB)
+    switch (MI.getOpcode()) {
+    case PI32V2::PseudoRET:
+    case PI32V2::PseudoTAIL:
+    case PI32V2::PUSH_RETS_RMASK:
+      return true;
+    case PI32V2::PseudoCALL:
+    case PI32V2::POP_RETS_RMASK:
+    case PI32V2::POP_PC_RMASK:
+      return false;
+    }
+  return true;
 }
 
 MachineBasicBlock::iterator PI32V2InstrInfo::insertOutlinedCall(
@@ -824,6 +872,9 @@ MachineBasicBlock::iterator PI32V2InstrInfo::insertOutlinedCall(
       for (const MachineOperand &MO : MI.operands())
         if (MO.isRegMask())
           Call.addRegMask(MO.getRegMask());
+        else if (returnsThroughRets(MF.front()))
+          Call.addReg(PI32V2::RETS,
+                      RegState::Implicit); // (as in a thunk, above)
   It = MBB.insert(It, Call);
   return It;
 }
