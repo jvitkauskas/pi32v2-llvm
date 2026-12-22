@@ -19,6 +19,10 @@
 // pre-increment costs a copy of it, which the saving has to cover. Before
 // register allocation, on the selected accesses of one block.
 //
+// Accesses too far for that, and the read-modify-write forms past [r+124]
+// ([r+n] += x, which have no pre-increment), share an address instead of each
+// having an add of its own.
+//
 //===----------------------------------------------------------------------===//
 
 #include "MCTargetDesc/PI32V2MCTargetDesc.h"
@@ -44,6 +48,16 @@ static cl::opt<bool> EnableAnchor("pi32v2-anchor-base", cl::Hidden, cl::init(tru
 static cl::opt<bool> EnableShare("pi32v2-share-far-base", cl::Hidden, cl::init(true),
                                  cl::desc("Share the address add of far accesses across blocks"));
 
+// the 16-bit forms' offset range for an access of Size bytes
+static bool fitsShort(int64_t Off, unsigned Size) {
+  return Off % Size == 0 && isInt<5>(Off / int64_t(Size));
+}
+
+// the pre-increment's offset range (the step to the anchor)
+static bool fitsPre(int64_t Off, unsigned Size) {
+  return Off % Size == 0 && isInt<9>(Off / int64_t(Size));
+}
+
 namespace {
 class PI32V2AnchorBase : public MachineFunctionPass {
 public:
@@ -60,11 +74,17 @@ private:
     unsigned Size;
     bool Short; // has a 16-bit form (an unsigned load, a store)
     bool Store;
+    bool RMW; // [r+n] op= x: always 32 bits, n in -128..124, no pre-increment
     unsigned Pre; // the pre-increment pseudo
     // The access is [t+Off] with t = Base' + n made by Via in this block for
     // this access alone (Base and Off are then Base' and n + Off): the far
     // address that CodeGenPrepare left to one instruction each.
     MachineInstr *Via = nullptr;
+    // whether it can be [t+Rel], and in 16 bits
+    bool reaches(int64_t Rel) const {
+      return RMW ? isShiftedInt<6, 2>(Rel) : fitsPre(Rel, Size);
+    }
+    bool isShort(int64_t Rel) const { return Short && fitsShort(Rel, Size); }
   };
   bool describe(MachineInstr &MI, Access &A, bool Fold = true) const;
   bool convert(MachineBasicBlock &B);
@@ -92,6 +112,7 @@ bool PI32V2AnchorBase::describe(MachineInstr &MI, Access &A, bool Fold) const {
   A.MI = &MI;
   A.Short = true;
   A.Store = false;
+  A.RMW = false;
   unsigned BaseIdx = 1, OffIdx = 2;
   switch (MI.getOpcode()) {
   case PI32V2::LD_W_L: A.Size = 4; A.Pre = PI32V2::LDW_PRE; break;
@@ -102,6 +123,27 @@ bool PI32V2AnchorBase::describe(MachineInstr &MI, Access &A, bool Fold) const {
   case PI32V2::ST_W_L: A.Size = 4; A.Pre = PI32V2::STW_PRE; A.Store = true; break;
   case PI32V2::ST_H_L: A.Size = 2; A.Pre = PI32V2::STH_PRE; A.Store = true; break;
   case PI32V2::ST_B_L: A.Size = 1; A.Pre = PI32V2::STB_PRE; A.Store = true; break;
+  case PI32V2::RMW_OR_R:
+  case PI32V2::RMW_XOR_R:
+  case PI32V2::RMW_AND_R:
+  case PI32V2::RMW_AND_INVR:
+  case PI32V2::RMW_OR_BITR:
+  case PI32V2::RMW_XOR_BITR:
+  case PI32V2::RMW_AND_BITR:
+  case PI32V2::RMW_AND_INVBITR:
+  case PI32V2::RMW_ADD_R:
+  case PI32V2::RMW_SUB_R:
+  case PI32V2::RMW_ADD_MODIMM:
+  case PI32V2::RMW_ADD_S12:
+  case PI32V2::RMW_OR_MODIMM:
+  case PI32V2::RMW_XOR_MODIMM:
+  case PI32V2::RMW_AND_MODIMM:
+  case PI32V2::RMW_AND_NMODIMM:
+    A.Size = 4;
+    A.Pre = 0;
+    A.Store = A.RMW = true;
+    A.Short = false;
+    break;
   default: return false;
   }
   if (A.Store) {
@@ -109,7 +151,8 @@ bool PI32V2AnchorBase::describe(MachineInstr &MI, Access &A, bool Fold) const {
     OffIdx = 1;
   }
   if (!MI.getOperand(BaseIdx).isReg() || !MI.getOperand(OffIdx).isImm() ||
-      !MI.getOperand(BaseIdx).getReg().isVirtual())
+      !MI.getOperand(BaseIdx).getReg().isVirtual() ||
+      MI.getOperand(BaseIdx).getSubReg())
     return false;
   A.Base = MI.getOperand(BaseIdx).getReg();
   A.Off = MI.getOperand(OffIdx).getImm();
@@ -118,23 +161,14 @@ bool PI32V2AnchorBase::describe(MachineInstr &MI, Access &A, bool Fold) const {
   if (Fold && Def && Def->getOpcode() == PI32V2::ADD_S14_RRI &&
       Def->registerDefIsDead(PI32V2::PSR, MRI->getTargetRegisterInfo()) &&
       Def->getParent() == MI.getParent() &&
-      Def->getOperand(1).getReg().isVirtual() && Def->getOperand(2).isImm() &&
+      Def->getOperand(1).getReg().isVirtual() &&
+      !Def->getOperand(1).getSubReg() && Def->getOperand(2).isImm() &&
       MRI->hasOneNonDBGUse(A.Base)) {
     A.Via = Def;
     A.Base = Def->getOperand(1).getReg();
     A.Off += Def->getOperand(2).getImm();
   }
   return true;
-}
-
-// the 16-bit forms' offset range for an access of Size bytes
-static bool fitsShort(int64_t Off, unsigned Size) {
-  return Off % Size == 0 && isInt<5>(Off / int64_t(Size));
-}
-
-// the pre-increment's offset range (the step to the anchor)
-static bool fitsPre(int64_t Off, unsigned Size) {
-  return Off % Size == 0 && isInt<9>(Off / int64_t(Size));
 }
 
 bool PI32V2AnchorBase::convert(MachineBasicBlock &B) {
@@ -150,17 +184,18 @@ bool PI32V2AnchorBase::convert(MachineBasicBlock &B) {
   SmallPtrSet<MachineInstr *, 16> Done;
   for (unsigned I = 0; I < Acc.size(); ++I) {
     Access &First = Acc[I];
-    if (Done.count(First.MI) || fitsShort(First.Off, First.Size) ||
+    if (First.RMW || Done.count(First.MI) || fitsShort(First.Off, First.Size) ||
         !fitsPre(First.Off, First.Size))
       continue; // the anchor is a 32-bit access anyway
     // the later accesses on this base that the step brings in range
     SmallVector<unsigned, 8> Members;
     for (unsigned J = I + 1; J < Acc.size(); ++J) {
       Access &A = Acc[J];
-      if (A.Base != First.Base || Done.count(A.MI) || !A.Short ||
-          fitsShort(A.Off, A.Size))
+      if (A.Base != First.Base || Done.count(A.MI) || A.isShort(A.Off))
         continue;
-      if (fitsShort(A.Off - First.Off, A.Size))
+      // (in 16 bits, or without its add)
+      if (A.isShort(A.Off - First.Off) ||
+          (A.RMW && A.Via && A.reaches(A.Off - First.Off)))
         Members.push_back(J);
     }
     if (Members.empty())
@@ -254,9 +289,9 @@ bool PI32V2AnchorBase::convert(MachineBasicBlock &B) {
     int BestRank = 0;
     for (Anchor &L : Live) {
       int64_t Rel = A.Off - L.Imm;
-      if (L.Base != A.Base || !fitsPre(Rel, A.Size))
+      if (L.Base != A.Base || !A.reaches(Rel))
         continue;
-      int Rank = fitsShort(Rel, A.Size) && A.Short ? 2 : 1;
+      int Rank = A.isShort(Rel) || A.RMW ? 2 : 1;
       if (Rank > BestRank) {
         Best = &L;
         BestRank = Rank;
@@ -316,7 +351,7 @@ bool PI32V2AnchorBase::shareAcrossBlocks(MachineFunction &MF) {
       int G = Saved;
       for (const Access &U : Users) {
         int64_t Rel = Imm + U.Off - Anchor;
-        if (!fitsPre(Rel, U.Size))
+        if (!U.reaches(Rel))
           return -1;
         if (U.Short && !fitsShort(Rel, U.Size))
           G -= 2;
@@ -331,7 +366,8 @@ bool PI32V2AnchorBase::shareAcrossBlocks(MachineFunction &MF) {
       U.Add = &MI;
       Register Base;
       if (MI.getOpcode() == PI32V2::ADD_S14_RRI && MI.getOperand(1).isReg() &&
-          MI.getOperand(1).getReg().isVirtual() && MI.getOperand(2).isImm()) {
+          MI.getOperand(1).getReg().isVirtual() &&
+          !MI.getOperand(1).getSubReg() && MI.getOperand(2).isImm()) {
         Base = MI.getOperand(1).getReg();
         U.Imm = MI.getOperand(2).getImm();
       } else if (MI.getOpcode() == PI32V2::ADD_RRR_L) {
@@ -339,7 +375,8 @@ bool PI32V2AnchorBase::shareAcrossBlocks(MachineFunction &MF) {
         for (unsigned I = 1; I <= 2 && !U.Li; ++I) {
           Register C = MI.getOperand(I).getReg(), B = MI.getOperand(3 - I).getReg();
           MachineInstr *Li = C.isVirtual() ? MRI->getUniqueVRegDef(C) : nullptr;
-          if (!Li || !B.isVirtual() || B == C || !MRI->hasOneNonDBGUse(C) ||
+          if (!Li || !B.isVirtual() || MI.getOperand(3 - I).getSubReg() ||
+              B == C || !MRI->hasOneNonDBGUse(C) ||
               (Li->getOpcode() != PI32V2::LI_S16 && Li->getOpcode() != PI32V2::LI_U32) ||
               !Li->getOperand(1).isImm())
             continue;

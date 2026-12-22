@@ -86,8 +86,10 @@ def : Pat<(PI32V2call tglobaladdr:$dst), (PseudoCALL tglobaladdr:$dst)>;
 def : Pat<(PI32V2call texternalsym:$dst), (PseudoCALL texternalsym:$dst)>;
 
 // A tail call: goto (relaxed to the long form by the assembler backend), after
-// the epilogue (whose pop restores rets instead of returning).
-let isCall = 1, isTerminator = 1, isReturn = 1, isBarrier = 1, Uses = [SP],
+// the epilogue (whose pop restores rets instead of returning). The callee
+// returns through rets, which is reserved: only this use says that nothing (the
+// machine outliner) may put a call before it.
+let isCall = 1, isTerminator = 1, isReturn = 1, isBarrier = 1, Uses = [SP, RETS],
     hasSideEffects = 1 in
 def PseudoTAIL : PI32V2Pseudo<(outs), (ins calltarget:$dst, variable_ops)>;
 def : Pat<(PI32V2tail tglobaladdr:$dst), (PseudoTAIL tglobaladdr:$dst)>;

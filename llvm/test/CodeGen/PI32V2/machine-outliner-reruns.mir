@@ -1,0 +1,255 @@
+# RUN: llc -mtriple=pi32v2 -mcpu=r3 -run-pass=machine-outliner -enable-machine-outliner \
+# RUN:   -machine-outliner-reruns=1 %s -o - | FileCheck %s
+
+# The second round of the outliner works on the functions the first has made.
+
+# A goto to the callee at the end needs rets: no call before it.
+# CHECK:      name: OUTLINED_FUNCTION_1
+# CHECK:      bb.0:
+# CHECK-NOT:  PseudoCALL
+# CHECK:      PseudoTAIL @g{{.*}} implicit $rets
+# CHECK-NEXT: ...
+
+# Pushing rets moves sp: not around a call of OUTLINED_FUNCTION_0, which works
+# on the stack of the function it came from.
+# CHECK-NOT:  PUSH_RETS_RMASK
+--- |
+  declare void @g()
+  define void @thunk0() minsize optsize { ret void }
+  define void @thunk1() minsize optsize { ret void }
+  define void @thunk2() minsize optsize { ret void }
+  define void @other() minsize optsize { ret void }
+  define void @frame0() minsize optsize { ret void }
+  define void @frame1() minsize optsize { ret void }
+  define void @stack0() minsize optsize { ret void }
+  define void @stack1() minsize optsize { ret void }
+  define void @stack2() minsize optsize { ret void }
+  define void @stack3() minsize optsize { ret void }
+...
+---
+name: thunk0
+tracksRegLiveness: true
+frameInfo:
+  hasCalls: true
+  maxCallFrameSize: 0
+body: |
+  bb.0:
+    liveins: $rets
+    PUSH_RETS_RMASK 0, implicit $rets, implicit-def $sp, implicit $sp
+    ADD_SP_I_L -16, implicit-def $sp, implicit $sp
+    $r0 = LI_U32 100001
+    $r1 = LI_U32 100002
+    $r2 = LI_U32 100003
+    $r3 = LI_U32 100004
+    $r4 = LI_U32 200001
+    $r5 = LI_U32 200002
+    $r6 = LI_U32 200003
+    $r7 = LI_U32 200004
+    PseudoCALL @g, csr_pi32v2, implicit-def $rets, implicit $sp
+    $r9 = LI_U32 400001
+    ADD_SP_I_L 16, implicit-def $sp, implicit $sp
+    POP_PC_RMASK 0, implicit-def $pc, implicit-def $sp, implicit $sp
+...
+---
+name: thunk1
+tracksRegLiveness: true
+frameInfo:
+  hasCalls: true
+  maxCallFrameSize: 0
+body: |
+  bb.0:
+    liveins: $rets
+    PUSH_RETS_RMASK 0, implicit $rets, implicit-def $sp, implicit $sp
+    ADD_SP_I_L -16, implicit-def $sp, implicit $sp
+    $r0 = LI_U32 100001
+    $r1 = LI_U32 100002
+    $r2 = LI_U32 100003
+    $r3 = LI_U32 100004
+    $r4 = LI_U32 200001
+    $r5 = LI_U32 200002
+    $r6 = LI_U32 200003
+    $r7 = LI_U32 200004
+    PseudoCALL @g, csr_pi32v2, implicit-def $rets, implicit $sp
+    $r9 = LI_U32 400002
+    ADD_SP_I_L 16, implicit-def $sp, implicit $sp
+    POP_PC_RMASK 0, implicit-def $pc, implicit-def $sp, implicit $sp
+...
+---
+name: thunk2
+tracksRegLiveness: true
+frameInfo:
+  hasCalls: true
+  maxCallFrameSize: 0
+body: |
+  bb.0:
+    liveins: $rets
+    PUSH_RETS_RMASK 0, implicit $rets, implicit-def $sp, implicit $sp
+    ADD_SP_I_L -16, implicit-def $sp, implicit $sp
+    $r0 = LI_U32 100001
+    $r1 = LI_U32 100002
+    $r2 = LI_U32 100003
+    $r3 = LI_U32 100004
+    $r4 = LI_U32 200001
+    $r5 = LI_U32 200002
+    $r6 = LI_U32 200003
+    $r7 = LI_U32 200004
+    PseudoCALL @g, csr_pi32v2, implicit-def $rets, implicit $sp
+    $r9 = LI_U32 400003
+    ADD_SP_I_L 16, implicit-def $sp, implicit $sp
+    POP_PC_RMASK 0, implicit-def $pc, implicit-def $sp, implicit $sp
+...
+---
+name: other
+tracksRegLiveness: true
+frameInfo:
+  hasCalls: true
+  maxCallFrameSize: 0
+body: |
+  bb.0:
+    liveins: $rets
+    PUSH_RETS_RMASK 0, implicit $rets, implicit-def $sp, implicit $sp
+    ADD_SP_I_L -16, implicit-def $sp, implicit $sp
+    $r0 = LI_U32 100001
+    $r1 = LI_U32 100002
+    $r2 = LI_U32 100003
+    $r3 = LI_U32 100004
+    $r9 = LI_U32 400009
+    ADD_SP_I_L 16, implicit-def $sp, implicit $sp
+    POP_PC_RMASK 0, implicit-def $pc, implicit-def $sp, implicit $sp
+...
+---
+name: frame0
+tracksRegLiveness: true
+frameInfo:
+  hasCalls: true
+  maxCallFrameSize: 0
+body: |
+  bb.0:
+    liveins: $rets
+    PUSH_RETS_RMASK 0, implicit $rets, implicit-def $sp, implicit $sp
+    ADD_SP_I_L -16, implicit-def $sp, implicit $sp
+    $r10 = LI_U32 600001
+    PseudoCALL @g, csr_pi32v2, implicit-def $rets, implicit $sp
+    $r4 = LI_U32 500001
+    $r5 = LI_U32 500002
+    $r1 = LI_U32 300001
+    ST_W_SP_L 8, $r1, implicit $sp
+    $r2 = LI_U32 300002
+    ST_W_SP_L 12, $r2, implicit $sp
+    $r3 = LI_U32 300003
+    $r6 = LI_U32 500003
+    $r7 = LI_U32 500004
+    $r9 = LI_U32 600011
+    ADD_SP_I_L 16, implicit-def $sp, implicit $sp
+    POP_PC_RMASK 0, implicit-def $pc, implicit-def $sp, implicit $sp
+...
+---
+name: frame1
+tracksRegLiveness: true
+frameInfo:
+  hasCalls: true
+  maxCallFrameSize: 0
+body: |
+  bb.0:
+    liveins: $rets
+    PUSH_RETS_RMASK 0, implicit $rets, implicit-def $sp, implicit $sp
+    ADD_SP_I_L -16, implicit-def $sp, implicit $sp
+    $r10 = LI_U32 600002
+    PseudoCALL @g, csr_pi32v2, implicit-def $rets, implicit $sp
+    $r4 = LI_U32 500001
+    $r5 = LI_U32 500002
+    $r1 = LI_U32 300001
+    ST_W_SP_L 8, $r1, implicit $sp
+    $r2 = LI_U32 300002
+    ST_W_SP_L 12, $r2, implicit $sp
+    $r3 = LI_U32 300003
+    $r6 = LI_U32 500003
+    $r7 = LI_U32 500004
+    $r9 = LI_U32 600012
+    ADD_SP_I_L 16, implicit-def $sp, implicit $sp
+    POP_PC_RMASK 0, implicit-def $pc, implicit-def $sp, implicit $sp
+...
+---
+name: stack0
+tracksRegLiveness: true
+frameInfo:
+  hasCalls: true
+  maxCallFrameSize: 0
+body: |
+  bb.0:
+    liveins: $rets
+    PUSH_RETS_RMASK 0, implicit $rets, implicit-def $sp, implicit $sp
+    ADD_SP_I_L -16, implicit-def $sp, implicit $sp
+    $r10 = LI_U32 600021
+    $r1 = LI_U32 300001
+    ST_W_SP_L 8, $r1, implicit $sp
+    $r2 = LI_U32 300002
+    ST_W_SP_L 12, $r2, implicit $sp
+    $r3 = LI_U32 300003
+    $r9 = LI_U32 600031
+    ADD_SP_I_L 16, implicit-def $sp, implicit $sp
+    POP_PC_RMASK 0, implicit-def $pc, implicit-def $sp, implicit $sp
+...
+---
+name: stack1
+tracksRegLiveness: true
+frameInfo:
+  hasCalls: true
+  maxCallFrameSize: 0
+body: |
+  bb.0:
+    liveins: $rets
+    PUSH_RETS_RMASK 0, implicit $rets, implicit-def $sp, implicit $sp
+    ADD_SP_I_L -16, implicit-def $sp, implicit $sp
+    $r10 = LI_U32 600022
+    $r1 = LI_U32 300001
+    ST_W_SP_L 8, $r1, implicit $sp
+    $r2 = LI_U32 300002
+    ST_W_SP_L 12, $r2, implicit $sp
+    $r3 = LI_U32 300003
+    $r9 = LI_U32 600032
+    ADD_SP_I_L 16, implicit-def $sp, implicit $sp
+    POP_PC_RMASK 0, implicit-def $pc, implicit-def $sp, implicit $sp
+...
+---
+name: stack2
+tracksRegLiveness: true
+frameInfo:
+  hasCalls: true
+  maxCallFrameSize: 0
+body: |
+  bb.0:
+    liveins: $rets
+    PUSH_RETS_RMASK 0, implicit $rets, implicit-def $sp, implicit $sp
+    ADD_SP_I_L -16, implicit-def $sp, implicit $sp
+    $r10 = LI_U32 600023
+    $r1 = LI_U32 300001
+    ST_W_SP_L 8, $r1, implicit $sp
+    $r2 = LI_U32 300002
+    ST_W_SP_L 12, $r2, implicit $sp
+    $r3 = LI_U32 300003
+    $r9 = LI_U32 600033
+    ADD_SP_I_L 16, implicit-def $sp, implicit $sp
+    POP_PC_RMASK 0, implicit-def $pc, implicit-def $sp, implicit $sp
+...
+---
+name: stack3
+tracksRegLiveness: true
+frameInfo:
+  hasCalls: true
+  maxCallFrameSize: 0
+body: |
+  bb.0:
+    liveins: $rets
+    PUSH_RETS_RMASK 0, implicit $rets, implicit-def $sp, implicit $sp
+    ADD_SP_I_L -16, implicit-def $sp, implicit $sp
+    $r10 = LI_U32 600024
+    $r1 = LI_U32 300001
+    ST_W_SP_L 8, $r1, implicit $sp
+    $r2 = LI_U32 300002
+    ST_W_SP_L 12, $r2, implicit $sp
+    $r3 = LI_U32 300003
+    $r9 = LI_U32 600034
+    ADD_SP_I_L 16, implicit-def $sp, implicit $sp
+    POP_PC_RMASK 0, implicit-def $pc, implicit-def $sp, implicit $sp
+...

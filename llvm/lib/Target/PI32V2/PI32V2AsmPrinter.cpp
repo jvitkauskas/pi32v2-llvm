@@ -288,7 +288,7 @@ void PI32V2AsmPrinter::tryRepeat(MachineBasicBlock &Pre) {
   // changing debug locations. Each arm counts instructions, not bytes.
   unsigned After = 0;
   for (const MachineInstr &I : llvm::reverse(Pre)) {
-    if (I.isDebugInstr())
+    if (I.isDebugInstr() || I.isCFIInstruction())
       continue;
     if (PI32V2::isIfOpener(I.getOpcode())) {
       if (I.getOperand(2).getImm() + I.getOperand(3).getImm() >= After)
@@ -566,7 +566,8 @@ unsigned PI32V2AsmPrinter::parallelTwin(const MCInst &A,
   if (!PI32V2::parallelTwin(A.getOpcode(), MII))
     return 0;
   const MachineInstr *Next = MI->getNextNode();
-  while (Next && (Next->isDebugInstr() || Next->isKill() || Next->isImplicitDef()))
+  while (Next && (Next->isDebugInstr() || Next->isCFIInstruction() ||
+                  Next->isKill() || Next->isImplicitDef()))
     Next = Next->getNextNode();
   MCInst B;
   if (!Next || Next->isBundled() || !lowerPlain(Next, B) ||

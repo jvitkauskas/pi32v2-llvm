@@ -11,7 +11,7 @@ declare void @use(ptr, ptr)
 ; CHECK-NEXT: [r7+0] = r1
 ; CHECK:      r1 = r7 + 0
 ; CHECK-NEXT: call use
-define void @dyn(i32 %n, i32 %x) {
+define void @dyn(i32 %n, i32 %x) nounwind {
   %slot = alloca i32, align 4
   store volatile i32 %x, ptr %slot, align 4
   %buf = alloca i8, i32 %n, align 4

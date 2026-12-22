@@ -7,14 +7,15 @@
 //===----------------------------------------------------------------------===//
 
 #include "PI32V2InstrInfo.h"
-#include "PI32V2.h"
-#include "llvm/CodeGen/ISDOpcodes.h"
 #include "MCTargetDesc/PI32V2MCTargetDesc.h"
+#include "PI32V2.h"
 #include "PI32V2Subtarget.h"
+#include "llvm/CodeGen/ISDOpcodes.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineJumpTableInfo.h"
 #include "llvm/CodeGen/MachineMemOperand.h"
+#include "llvm/CodeGen/MachineModuleInfo.h"
 #include "llvm/CodeGen/MachineOutliner.h"
 #include "llvm/IR/Module.h"
 #include "llvm/MC/MCAsmInfo.h"
@@ -255,14 +256,24 @@ bool PI32V2InstrInfo::analyzeBranch(MachineBasicBlock &MBB,
   if (I == MBB.end() || !isUnpredicatedTerminator(*I))
     return false;
   // A terminator in an if block's part (PI32V2IfBlocks, at the end) runs only
-  // in its part: the block falls through otherwise. Not analyzable. (The parts
-  // are 7 instructions at most.)
+  // in its part: the block falls through otherwise. Not analyzable. The parts
+  // are 7 instructions at most, so the last opener is close; the terminators
+  // can also come after its parts.
   unsigned Back = 0;
   for (MachineBasicBlock::iterator J = I;; --J) {
-    if (!J->isDebugInstr()) {
-      if (PI32V2::isIfOpener(J->getOpcode()))
-        return true;
-      if (++Back > 8)
+    if (!J->isMetaInstruction()) {
+      if (PI32V2::isIfOpener(J->getOpcode())) {
+        int64_t Left = J->getOperand(2).getImm() + J->getOperand(3).getImm();
+        for (++J; Left > 0 && J != MBB.end(); ++J) {
+          if (J->isMetaInstruction())
+            continue;
+          if (J->isTerminator())
+            return true;
+          --Left;
+        }
+        break;
+      }
+      if (++Back > 9)
         break;
     }
     if (J == MBB.begin())
@@ -616,8 +627,13 @@ bool PI32V2InstrInfo::isShortMemory(const MachineInstr &MI) {
 //          which a function that makes calls has.
 //   Frame  anything else with calls in it: as Call, but the function saves
 //          rets around them, [--sp] = rets ... pc = [sp++]. That moves the
-//          stack by a word while the sequence runs, so nothing in it may
-//          use sp, and none of its calls may take arguments on the stack.
+//          stack by a word while the sequence runs, so nothing in it, or in an
+//          outlined function that it calls, may use sp, and none of its calls
+//          may take arguments on the stack.
+//
+// Only a Tail may move sp or make r7 the frame base. In a function that
+// returns, no call-frame information would be right both at the call and in it
+// (PI32V2FrameInfo.cpp); there is next to nothing to save by it.
 //
 // A sequence that ends in a return may have calls in it as it is: its
 // function saved rets before it, and the return takes that.
@@ -640,6 +656,29 @@ static bool touchesRets(const MachineInstr &MI) {
       return true;
   return MI.getDesc().hasImplicitUseOfPhysReg(PI32V2::RETS) ||
          MI.getDesc().hasImplicitDefOfPhysReg(PI32V2::RETS);
+}
+
+// Whether MI is a call of (or goto to) an outlined function that works on the
+// stack of the function it came from.
+static bool usesSPThroughOutlined(const MachineModuleInfo &MMI,
+                                  const MachineInstr &MI) {
+  if ((MI.getOpcode() != PI32V2::PseudoCALL &&
+       MI.getOpcode() != PI32V2::PseudoTAIL) ||
+      !MI.getOperand(0).isGlobal())
+    return false;
+  const auto *F = dyn_cast<Function>(MI.getOperand(0).getGlobal());
+  const MachineFunction *MF = F ? MMI.getMachineFunction(*F) : nullptr;
+  if (!MF || !MF->isOutlined())
+    return false;
+  // (one with a frame of its own does not)
+  if (MF->front().front().getOpcode() == PI32V2::PUSH_RETS_RMASK)
+    return false;
+  const TargetRegisterInfo &TRI = *MF->getSubtarget().getRegisterInfo();
+  return llvm::any_of(MF->front(), [&](const MachineInstr &I) {
+    return I.isCall() ? usesSPThroughOutlined(MMI, I)
+                      : I.readsRegister(PI32V2::SP, &TRI) ||
+                            I.modifiesRegister(PI32V2::SP, &TRI);
+  });
 }
 
 bool PI32V2InstrInfo::isFunctionSafeToOutlineFrom(
@@ -690,6 +729,11 @@ PI32V2InstrInfo::getOutliningCandidateInfo(
   outliner::Candidate &First = RepeatedSequenceLocs[0];
   const MachineInstr &Last = First.back();
   bool InnerCalls = false, UsesSP = false;
+  bool MovesFrame = llvm::any_of(First, [&](const MachineInstr &MI) {
+    return (!MI.isCall() && MI.modifiesRegister(PI32V2::SP, &RI)) ||
+           (MI.getOpcode() == PI32V2::MOV_R_SR &&
+            MI.getFlag(MachineInstr::FrameSetup));
+  });
   for (const MachineInstr &MI : First) {
     if (&MI == &Last)
       break;
@@ -701,11 +745,16 @@ PI32V2InstrInfo::getOutliningCandidateInfo(
              MI.modifiesRegister(PI32V2::SP, &RI))
       UsesSP = true;
   }
+  UsesSP |= llvm::any_of(First, [&](const MachineInstr &MI) {
+    return usesSPThroughOutlined(MMI, MI);
+  });
 
   unsigned Kind = OutlineCall, FrameOverhead = 2; // rts
   if (isReturnLike(Last)) {
     Kind = OutlineTail;
     FrameOverhead = 0;
+  } else if (MovesFrame) {
+    return std::nullopt;
   } else if (Last.getOpcode() == PI32V2::PseudoCALL && !InnerCalls) {
     Kind = OutlineThunk;
     FrameOverhead = 0;

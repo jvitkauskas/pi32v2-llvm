@@ -10,7 +10,7 @@ declare void @g(ptr)
 ; CHECK:      r0 = r0 + 15
 ; CHECK-NEXT: r0 = r0 & 0xFFFFFFF0
 ; CHECK-NEXT: call g
-define void @f16() {
+define void @f16() nounwind {
   %buf = alloca [16 x i8], align 16
   call void @llvm.lifetime.start.p0(ptr %buf)
   call void @g(ptr %buf)
@@ -23,7 +23,7 @@ define void @f16() {
 ; CHECK:      sp += -12
 ; CHECK:      & 0xFFFFFFF8
 ; CHECK:      call g
-define i32 @hi() {
+define i32 @hi() nounwind {
   %r = alloca i64, align 8
   call void @g(ptr %r)
   %p = getelementptr inbounds i8, ptr %r, i32 4
@@ -41,7 +41,7 @@ declare void @h(ptr, ptr)
 ; CHECK:      r0 = sp + 0
 ; CHECK-NEXT: r1 = sp + 260
 ; CHECK-NEXT: call h
-define void @packed() {
+define void @packed() nounwind {
   %p = alloca ptr, align 4
   %evt = alloca %struct.evt, align 1
   call void @h(ptr %evt, ptr %p)
@@ -53,7 +53,7 @@ define void @packed() {
 ; CHECK:      sp += -4
 ; CHECK-NEXT: r0 = sp + 3
 ; CHECK-NEXT: r1 = sp + 0
-define void @small() {
+define void @small() nounwind {
   %c = alloca i8, align 1
   %s = alloca i16, align 2
   call void @h(ptr %c, ptr %s)

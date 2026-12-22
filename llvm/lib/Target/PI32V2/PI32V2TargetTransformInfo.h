@@ -19,6 +19,7 @@
 #include "MCTargetDesc/PI32V2BaseInfo.h"
 #include "PI32V2Subtarget.h"
 #include "PI32V2TargetMachine.h"
+#include "llvm/Analysis/CFG.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/Analysis/ValueTracking.h"
@@ -43,6 +44,28 @@ public:
       : BaseT(TM, F.getDataLayout()), ST(TM->getSubtargetImpl(F)),
         TLI(ST->getTargetLowering()) {}
 
+  // Optimizing for speed, a call whose cost does not show: it runs at most once
+  // for each run of its caller, or the callee has a loop of its own. There a
+  // third of LLVM's threshold will do (75 for 225). A callee used once is still
+  // inlined, as its own copy goes away, and so is one the source says to.
+  static bool isCheapCall(const CallBase &CB) {
+    const Function *Callee = CB.getCalledFunction();
+    if (!Callee || Callee->isDeclaration() ||
+        CB.hasFnAttr(Attribute::InlineHint) ||
+        (Callee->hasOneUse() && Callee->isDiscardableIfUnused()))
+      return false;
+    SmallVector<std::pair<const BasicBlock *, const BasicBlock *>, 4> Loops;
+    FindFunctionBackedges(*Callee, Loops);
+    if (!Loops.empty())
+      return true;
+    // (a caller with many blocks counts as looping)
+    const BasicBlock *BB = CB.getParent();
+    SmallVector<BasicBlock *, 8> Next;
+    for (const BasicBlock *S : successors(BB))
+      Next.push_back(const_cast<BasicBlock *>(S));
+    return Next.empty() || !isPotentiallyReachableFromMany(Next, BB, nullptr);
+  }
+
   // A call here is a 2- or 4-byte instruction and a push of rets, so
   // optimizing for size, a function is inlined only when that is about free
   // (LLVM's -Os threshold, 50, is about 10 instructions; this makes it 10).
@@ -52,7 +75,9 @@ public:
     const Function *Caller = CB->getCaller();
     bool Size = Caller && Caller->hasOptSize() && !Caller->hasMinSize();
     if (!Size)
-      return 0;
+      return Caller && !Caller->hasOptSize() && isCheapCall(*CB)
+                 ? static_cast<unsigned>(-150)
+                 : 0;
 
     // Expose small address calculations to the caller's bounds and memory
     // optimizations. Keep the generic -Os allowance for pure, terminating

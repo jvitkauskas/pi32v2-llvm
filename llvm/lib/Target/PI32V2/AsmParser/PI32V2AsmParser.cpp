@@ -227,11 +227,32 @@ public:
 
   bool parseRegister(MCRegister &Reg, SMLoc &StartLoc,
                      SMLoc &EndLoc) override {
-    return true;
+    if (tryParseRegister(Reg, StartLoc, EndLoc).isSuccess())
+      return false;
+    return Error(StartLoc, "expected a register: r0-r15, sp or rets");
   }
+  // In a directive (.cfi_offset r4, -8): the registers debug information has a
+  // number for. Instructions have their own syntax.
   ParseStatus tryParseRegister(MCRegister &Reg, SMLoc &StartLoc,
                                SMLoc &EndLoc) override {
-    return ParseStatus::NoMatch;
+    const AsmToken &Tok = getTok();
+    StartLoc = Tok.getLoc();
+    EndLoc = Tok.getEndLoc();
+    if (Tok.isNot(AsmToken::Identifier))
+      return ParseStatus::NoMatch;
+    StringRef Name = Tok.getString();
+    unsigned N;
+    if (Name == "sp")
+      Reg = PI32V2::SP;
+    else if (Name == "rets")
+      Reg = PI32V2::RETS;
+    else if (Name.consume_front("r") && !Name.getAsInteger(10, N) && N < 16 &&
+             (Name.size() == 1 || Name.front() != '0'))
+      Reg = PI32V2::R0 + N;
+    else
+      return ParseStatus::NoMatch;
+    Lex();
+    return ParseStatus::Success;
   }
   bool tokenIsStartOfStatement(AsmToken::TokenKind Kind) override {
     return Kind == AsmToken::LBrac || Kind == AsmToken::LCurly ||
