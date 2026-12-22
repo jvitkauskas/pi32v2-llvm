@@ -143,7 +143,7 @@ def libcxx(src, bin_, flags, build, install, jobs):
     for lang, compiler, extra in (("C", "clang", []), ("CXX", "clang++", ["-nostdinc++", "-D_LIBCPP_SILENT_VERBOSE_ABORT"]), ("ASM", "clang", [])):
         options[f"CMAKE_{lang}_COMPILER"] = bin_ / f"{compiler}{EXE}"
         options[f"CMAKE_{lang}_COMPILER_TARGET"] = "pi32v2"
-        options[f"CMAKE_{lang}_FLAGS"] = " ".join(c + extra)
+        options[f"CMAKE_{lang}_FLAGS"] = " ".join(f'"{w}"' if " " in w else w for w in c + extra)
     run(build / "setup.log", "cmake", "-G", "Ninja", "-S", src / "runtimes", "-B", build / "build",
         *(f"-D{k}={v.as_posix() if isinstance(v, Path) else v}" for k, v in options.items()))
     run(build / "build.log", "ninja", "-j", str(jobs), "-C", build / "build", "install-cxx", "install-cxx-headers")
