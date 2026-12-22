@@ -135,7 +135,7 @@ __COPEX_FN copex_tanhf(float __x) {
 /* sqrt(x), x >= 0: 2e-7. (sqrtf of libm.a uses it too, and is exact.) */
 __COPEX_FN copex_sqrtf(float __x) { return __COPEX1(COPEX_SQRT, __x).__f[0] * 1.207497067f; }
 
-/* sqrt(x^2 + y^2): 2e-7. The instruction is wrong when the exponents of x and y
+/* sqrt(x^2 + y^2), up to 2e38: 2e-7. The instruction is wrong when the exponents of x and y
  * differ by 32 or more; the larger is the result then. */
 __COPEX_FN copex_hypotf(float __x, float __y) {
   __copex_pair __p = __copex_ff(__x, __y);

@@ -71,13 +71,17 @@ def builtins(src, isa, prefix, work):
     clang, ar = bin_ / f"clang{EXE}", bin_ / f"llvm-ar{EXE}"
     rt = src / "compiler-rt" / "lib" / "builtins"
     listing = re.search(r"set\(GENERIC_SOURCES(.*?)\)", (rt / "CMakeLists.txt").read_text(), re.S).group(1)
-    jobs = [(rt / f, ["-fno-builtin"]) for f in listing.split() if f.endswith(".c")]
-    jobs += [(f, []) for f in sorted((isa / "tools" / "llvm" / "runtime").glob("*.c"))]
+    jobs = [(rt / f, "", ["-fno-builtin"]) for f in listing.split() if f.endswith(".c")]
+    jobs += [(f, "", []) for f in sorted((isa / "tools" / "llvm" / "runtime").glob("*.c"))]
+    # the functions of -ffast-math: an object each
+    fast = rt / "pi32v2" / "fastmath.c"
+    jobs += [(fast, "-" + n, ["-mcpu=ac791n", f"-DL_{n}"])
+             for n in re.findall(r"^#ifdef L_(\w+)", fast.read_text(), re.M)]
     work.mkdir(parents=True, exist_ok=True)
 
     def compile_(job):
-        f, extra = job
-        obj = work / (f.parent.name + "-" + f.stem + ".o")
+        f, suffix, extra = job
+        obj = work / (f.parent.name + "-" + f.stem + suffix + ".o")
         subprocess.run([str(clang), "--target=pi32v2", "-O2", "-ffreestanding", *extra, "-c", str(f), "-o",
                         str(obj)], check=True)
         return obj

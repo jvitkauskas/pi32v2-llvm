@@ -26,6 +26,7 @@ FunctionPass *createPI32V2AnchorBasePass();
 FunctionPass *createPI32V2SizeReducePass(bool LocalOnly = false);
 FunctionPass *createPI32V2Div64PreparePass();
 FunctionPass *createPI32V2AlignAllocasPass();
+FunctionPass *createPI32V2FastMathPass();
 FunctionPass *createPI32V2ExpandPairFramePass();
 FunctionPass *createPI32V2FrameInfoPass();
 

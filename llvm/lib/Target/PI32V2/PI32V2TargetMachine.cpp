@@ -157,6 +157,7 @@ public:
   }
 
   void addIRPasses() override {
+    addPass(createPI32V2FastMathPass());
     addPass(createAtomicExpandLegacyPass());
     TargetPassConfig::addIRPasses();
   }
