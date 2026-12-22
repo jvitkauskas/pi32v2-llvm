@@ -1,0 +1,36 @@
+# RUN: llc -mtriple=pi32v2 -mcpu=r3 -run-pass=pi32v2-size-reduce -verify-machineinstrs %s -o - | FileCheck %s
+#
+# What reaches an outlined function counts on the registers that it does not
+# write, r0-r3 too. A register that looks free in it is not: no recoloring to
+# one that it did not write as it was outlined.
+
+---
+# CHECK-LABEL: name: OUTLINED_FUNCTION_0
+# CHECK-NOT: $r0
+# CHECK: renamable $r10 = LD_W_L renamable $r1, 0
+# CHECK-NOT: $r0
+name: OUTLINED_FUNCTION_0
+tracksRegLiveness: true
+isOutlined: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $r8, $rets
+    renamable $r10 = LD_W_L renamable $r1, 0
+    renamable $r8 = XOR_RRR renamable $r10, renamable $r8, implicit-def dead $psr
+    renamable $r10 = LSL_RRI_L renamable $r8, 8, implicit-def dead $psr
+    PseudoRET implicit $r8, implicit $r10
+...
+---
+# Not outlined, so r0 is free.
+# CHECK-LABEL: name: plain
+# CHECK: renamable $r0 = LD_W_L renamable $r1, 0
+name: plain
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $r8, $rets
+    renamable $r10 = LD_W_L renamable $r1, 0
+    renamable $r8 = XOR_RRR renamable $r10, renamable $r8, implicit-def dead $psr
+    renamable $r10 = LSL_RRI_L renamable $r8, 8, implicit-def dead $psr
+    PseudoRET implicit $r8, implicit $r10
+...

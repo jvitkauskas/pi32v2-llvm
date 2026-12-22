@@ -168,6 +168,12 @@ public:
 private:
   const PI32V2InstrInfo *TII = nullptr;
   const PI32V2RegisterInfo *TRI = nullptr;
+  // The registers an outlined function wrote as it was outlined. The code
+  // that reaches it counts on all others being left alone, r0-r3 too.
+  std::optional<LiveRegUnits> OutlinedWrites;
+  bool mayWrite(MCRegister R) const {
+    return !OutlinedWrites || !OutlinedWrites->available(R);
+  }
   unsigned encodedSize(const MachineInstr &MI, Register From = Register(),
                        Register To = Register(), bool Swap = false) const;
   bool recolorCalleeSaved(MachineFunction &MF);
@@ -464,7 +470,7 @@ Register PI32V2SizeReduce::recolor(MachineInstr &Def, Register From,
   for (MCPhysReg R : PI32V2::GPRRegClass) {
     if (!EnableDyingSourceRecolor && !PI32V2::GPRLoRegClass.contains(R))
       continue;
-    if (R == From || MRI.isReserved(R) || !Touched.available(R))
+    if (R == From || MRI.isReserved(R) || !Touched.available(R) || !mayWrite(R))
       continue;
     if (EnableDyingSourceRecolor) {
       // A normal definition writes after its inputs have been read. Reuse a
@@ -596,7 +602,8 @@ bool PI32V2SizeReduce::recolorRegions(MachineFunction &MF) {
       Register Best;
       unsigned BestSize = OldSize;
       for (Register To : PI32V2::GPRLoRegClass) {
-        if (MF.getRegInfo().isReserved(To) || !Unavailable.available(To))
+        if (MF.getRegInfo().isReserved(To) || !Unavailable.available(To) ||
+            !mayWrite(To))
           continue;
         if ((To >= PI32V2::R4 ||
              MF.getFunction().hasFnAttribute("interrupt")) &&
@@ -799,7 +806,8 @@ bool PI32V2SizeReduce::recolorSegments(MachineFunction &MF) {
       unsigned BestSize = OldSize;
       for (unsigned R = 0; R != 8; ++R) {
         Register To = PI32V2::R0 + R;
-        if (!(Available & (1u << R)) || MF.getRegInfo().isReserved(To))
+        if (!(Available & (1u << R)) || MF.getRegInfo().isReserved(To) ||
+            !mayWrite(To))
           continue;
         if ((R >= 4 || MF.getFunction().hasFnAttribute("interrupt")) &&
             none_of(MF.getFrameInfo().getCalleeSavedInfo(),
@@ -854,6 +862,15 @@ bool PI32V2SizeReduce::runOnMachineFunction(MachineFunction &MF) {
     return false;
   TII = MF.getSubtarget<PI32V2Subtarget>().getInstrInfo();
   TRI = &TII->getRegisterInfo();
+  OutlinedWrites.reset();
+  if (MF.isOutlined()) {
+    OutlinedWrites.emplace(*TRI);
+    for (const MachineBasicBlock &MBB : MF)
+      for (const MachineInstr &MI : MBB)
+        for (const MachineOperand &MO : MI.operands())
+          if (MO.isReg() && MO.isDef() && MO.getReg())
+            OutlinedWrites->addReg(MO.getReg());
+  }
   if (RunStage != Local && EnablePseudoCosting &&
       !MF.getFrameInfo().isMaxCallFrameSizeComputed())
     MF.getFrameInfo().computeMaxCallFrameSize(MF);
