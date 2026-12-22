@@ -28,6 +28,13 @@ builds with an installed toolchain; picolibc's port is in `.github/pi32v2/picoli
 `ac791n`. How to use them:
 [docs/TOOLCHAIN.md](https://github.com/jvitkauskas/pi32v2-isa/blob/main/docs/TOOLCHAIN.md#the-c-and-c-libraries).
 
+## The CORDIC instruction
+
+With `-mcpu=ac791n`, `#include <pi32v2_copex.h>` gives fast approximate `copex_sinf`, `copex_expf`, `copex_logf`,
+`copex_atan2f` and others by the chip's `copex` instruction, and `__builtin_pi32v2_copex` the instruction itself. The
+packages' `sqrtf` uses it too, and is exact. The modes and their limits:
+[docs/COPEX.md](https://github.com/jvitkauskas/pi32v2-isa/blob/main/docs/COPEX.md).
+
 ## Short hardware loops
 
 Pass `-mllvm -pi32v2-rep-loops` to Clang to try `rep` on short counted loops. It replaces a

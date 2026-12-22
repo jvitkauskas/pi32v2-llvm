@@ -91,7 +91,8 @@ def picolibc_source(archive, build):
     with tarfile.open(archive) as t:
         t.extractall(src, filter="data")
     src /= f"picolibc-{PICOLIBC}"
-    shutil.copytree(HERE / "picolibc", src / "libc" / "machine" / "pi32v2")
+    for lib in ("libc", "libm"):
+        shutil.copytree(HERE / "picolibc" / lib, src / lib / "machine" / "pi32v2")
     for name, lines in HEADERS.items():
         header, mark = src / "libc" / "include" / "machine" / name, "#ifdef __lm32__\n"
         text = header.read_text(encoding="utf-8")

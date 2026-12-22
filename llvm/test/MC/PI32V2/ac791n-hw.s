@@ -15,8 +15,18 @@
 	r0 = popcnt(r1_r0)
 # CHECK: [[#@LINE+1]]:2: warning: madd.mem2.hh.i.u resets the chip on the AC791N
 	r1_r0 += h[r0 ++= 0]*h[r0 ++= 0] (u)
+# copex: only the modes that do nothing defined, 15 and 31; the bits above the mode do not count.
 # CHECK: [[#@LINE+1]]:2: warning: copex.ppi gives unpredictable results on the AC791N
+	r1_r0 = copex(r1_r0) (15)
+# CHECK: [[#@LINE+1]]:2: warning: copex.ppi gives unpredictable results on the AC791N
+	r1_r0 = copex(r1_r0) (31)
+# CHECK: [[#@LINE+1]]:2: warning: copex.ppi gives unpredictable results on the AC791N
+	r1_r0 = copex(r1_r0) (255)
+# CHECK-NOT: warning
 	r1_r0 = copex(r1_r0) (0)
+	r1_r0 = copex(r1_r0) (14)
+	r1_r0 = copex(r1_r0) (16)
+	r1_r0 = copex(r1_r0) (32)
 # CHECK: [[#@LINE+1]]:2: warning: sat8.u.rr runs as sat16.u.rr on the AC791N
 	r0 = sat8(r0) (u)
 # An ordinary instruction gives none.

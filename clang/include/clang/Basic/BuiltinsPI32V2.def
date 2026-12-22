@@ -7,7 +7,7 @@
 //===----------------------------------------------------------------------===//
 //
 // The PI32V2 builtins, those of JieLi's compiler (pi32v2-isa docs/COMPILER.md
-// section 3). Users of this file must define the BUILTIN macro.
+// section 3) and __builtin_pi32v2_copex. Users of this file must define the BUILTIN macro.
 //
 //===----------------------------------------------------------------------===//
 
@@ -34,5 +34,9 @@ BUILTIN(__builtin_pi32v2_rev8, "ii", "nc")
 BUILTIN(__builtin_pi32v2_zcmp, "ii", "nc")
 BUILTIN(__builtin_pi32v2_uextra, "iiIiIi", "nc")
 BUILTIN(__builtin_pi32v2_sextra, "iiIiIi", "nc")
+
+// CORDIC functions on a register pair, the mode a constant (pi32v2_copex.h);
+// this compiler's own
+BUILTIN(__builtin_pi32v2_copex, "UWiUWiIi", "nc")
 
 #undef BUILTIN

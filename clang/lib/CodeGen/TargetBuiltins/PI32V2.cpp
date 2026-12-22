@@ -22,7 +22,8 @@ using namespace CodeGen;
 using namespace llvm;
 
 // The instruction itself: asm volatile(Text ::: "memory"), with an address
-// operand or a result when Constraints asks for one.
+// operand or a result when Constraints asks for one. Without SideEffects it is
+// a function of its operands: equal ones become one, unused ones go.
 static Value *emitAsm(CodeGenFunction &CGF, StringRef Text,
                       StringRef Constraints, llvm::Type *Ret, ArrayRef<Value *> Args,
                       bool SideEffects) {
@@ -31,7 +32,10 @@ static Value *emitAsm(CodeGenFunction &CGF, StringRef Text,
     Types.push_back(A->getType());
   llvm::FunctionType *FTy = llvm::FunctionType::get(Ret, Types, false);
   InlineAsm *IA = InlineAsm::get(FTy, Text, Constraints, SideEffects);
-  return CGF.Builder.CreateCall(IA, Args);
+  CallInst *Call = CGF.Builder.CreateCall(IA, Args);
+  if (!SideEffects)
+    Call->setDoesNotAccessMemory();
+  return Call;
 }
 
 Value *CodeGenFunction::EmitPI32V2BuiltinExpr(unsigned BuiltinID,
@@ -70,6 +74,10 @@ Value *CodeGenFunction::EmitPI32V2BuiltinExpr(unsigned BuiltinID,
     return emitAsm(*this, "pfetch [$0]", "r", Void, {Arg(0)}, true);
   case PI32V2::BI__builtin_pi32v2_zcmp:
     return emitAsm(*this, "$0 = zcmp($1)", "=r,r", I32, {Arg(0)}, false);
+  case PI32V2::BI__builtin_pi32v2_copex: // the hardware ignores bits 7:5
+    return emitAsm(*this, "$0 = copex($1) ($2)", "=r,r,i",
+                   Builder.getInt64Ty(),
+                   {Arg(0), ConstantInt::get(I32, ConstArg(1) & 31)}, false);
   case PI32V2::BI__builtin_pi32v2_clz: // clz(0) = 32
     return Builder.CreateBinaryIntrinsic(Intrinsic::ctlz, Arg(0),
                                          Builder.getFalse());

@@ -150,6 +150,10 @@ set(spirv_files
   __clang_spirv_math.h
   )
 
+set(pi32v2_files
+  pi32v2_copex.h
+  )
+
 set(systemz_files
   s390intrin.h
   vecintrin.h
@@ -334,6 +338,7 @@ set(files
   ${loongarch_files}
   ${mips_msa_files}
   ${opencl_files}
+  ${pi32v2_files}
   ${ppc_files}
   ${ppc_htm_files}
   ${riscv_files}
@@ -569,6 +574,7 @@ add_dependencies("clang-resource-headers"
                  "hlsl-resource-headers"
                  "loongarch-resource-headers"
                  "mips-resource-headers"
+                 "pi32v2-resource-headers"
                  "ppc-resource-headers"
                  "ppc-htm-resource-headers"
                  "riscv-resource-headers"
@@ -595,6 +601,7 @@ add_header_target("hexagon-resource-headers" "${hexagon_files}")
 add_header_target("hip-resource-headers" "${hip_files}")
 add_header_target("loongarch-resource-headers" "${loongarch_files}")
 add_header_target("mips-resource-headers" "${mips_msa_files}")
+add_header_target("pi32v2-resource-headers" "${pi32v2_files}")
 add_header_target("ppc-resource-headers" "${ppc_files};${ppc_wrapper_files}")
 add_header_target("ppc-htm-resource-headers" "${ppc_htm_files}")
 add_header_target("riscv-resource-headers" "${riscv_files};${riscv_generated_files}")
@@ -770,6 +777,12 @@ install(
   DESTINATION ${header_install_dir}
   EXCLUDE_FROM_ALL
   COMPONENT riscv-resource-headers)
+
+install(
+  FILES ${pi32v2_files}
+  DESTINATION ${header_install_dir}
+  EXCLUDE_FROM_ALL
+  COMPONENT pi32v2-resource-headers)
 
 install(
   FILES ${systemz_files}

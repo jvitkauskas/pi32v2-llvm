@@ -68,6 +68,9 @@ void PI32V2TargetInfo::getTargetDefines(const LangOptions &Opts,
   // JieLi's compiler defines __PI32V2__ (and __ELF__).
   Builder.defineMacro("__PI32V2__");
   Builder.defineMacro("__ELF__");
+  // The CORDIC instruction, which pi32v2_copex.h needs.
+  if (CPU == "r3" || CPU == "ac791n")
+    Builder.defineMacro("__PI32V2_COPEX__");
   // libc++ needs all of the C library's declarations, as on other bare-metal targets.
   if (Opts.CPlusPlus)
     Builder.defineMacro("_GNU_SOURCE");

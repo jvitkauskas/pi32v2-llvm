@@ -51,10 +51,26 @@ namespace {
 // "<table id> <what it does>". With that chip as the CPU (-mcpu=ac791n) the
 // assembler warns about them, inline assembly included. The table has 42;
 // 18 of them (iff.ne.rr.*, the unnamed comparisons) have no syntax this
-// parser accepts, so only the other 24 can be warned about.
+// parser accepts, so only the other 24 can be warned about. A row with an
+// operand number is about some of that operand's values only: those V with bit
+// V & Mask set in Values (copex, whose modes 15 and 31 are the ones that fail).
 struct HwForm {
   unsigned Opcode;
   const char *What;
+  int OpNo = -1;
+  uint64_t Mask = 0;
+  uint64_t Values = 0;
+
+  bool matches(const MCInst &I) const {
+    if (I.getOpcode() != Opcode)
+      return false;
+    if (OpNo < 0)
+      return true;
+    if (!I.getOperand(OpNo).isImm())
+      return false;
+    uint64_t V = static_cast<uint64_t>(I.getOperand(OpNo).getImm()) & Mask;
+    return V < 64 && ((Values >> V) & 1);
+  }
 };
 static const HwForm AC791NForms[] = {
 #define PI32V2_GEN_HW_AC791N
@@ -1186,7 +1202,7 @@ bool PI32V2AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   // statement is assembled later, and warned about then.
   if (getSTI().hasFeature(PI32V2::FeatureAC791N) && !getParser().isSymbolScanningMode())
     for (const HwForm &F : AC791NForms)
-      if (F.Opcode == Opcode)
+      if (F.matches(Inst))
         Warning(IDLoc, Twine(F.What) + " on the AC791N");
   Out.emitInstruction(Inst, getSTI());
   if (Opening) {
