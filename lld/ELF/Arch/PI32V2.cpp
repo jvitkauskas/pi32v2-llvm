@@ -100,6 +100,11 @@ void PI32V2::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     bool ext = rel.type == R_PI32V2_EXTEND_JUMP_17M2 ||
                rel.type == R_PI32V2_EXTEND_CALL_32M2;
     int64_t d = v - (ext ? 6 : 4);
+    // A branch to an undefined weak symbol (0) goes to the next instruction, as
+    // on ARM: the code around it does not run it, but it cannot reach 0. A call
+    // with 32 bits can, and does, as with JieLi's linker.
+    if (rel.sym->isUndefined() && rel.type != R_PI32V2_EXTEND_CALL_32M2)
+      d = 0;
     checkAlignment(ctx, loc, d, 2, rel);
     d >>= 1;
     if (rel.type == R_PI32V2_LONG_JUMP_17M2) {
