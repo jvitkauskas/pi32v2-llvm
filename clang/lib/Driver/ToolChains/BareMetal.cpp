@@ -600,6 +600,17 @@ void baremetal::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   }
 
   Args.addAllArgs(CmdArgs, {options::OPT_L});
+  // pi32v2: a CPU with the floating point unit has the libraries that use it in lib/fpu, before the common ones.
+  if (Arch == llvm::Triple::pi32v2) {
+    std::string CPU = getCPUName(D, Args, Triple);
+    if (!CPU.empty() && CPU != "generic")
+      for (const std::string &Path : TC.getFilePaths()) {
+        SmallString<128> Dir(Path);
+        llvm::sys::path::append(Dir, "fpu");
+        if (D.getVFS().exists(Dir))
+          CmdArgs.push_back(Args.MakeArgString("-L" + Dir));
+      }
+  }
   TC.AddFilePathLibArgs(Args, CmdArgs);
   Args.addAllArgs(CmdArgs, {options::OPT_u, options::OPT_T_Group,
                             options::OPT_s, options::OPT_t, options::OPT_r});
