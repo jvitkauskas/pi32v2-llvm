@@ -161,7 +161,8 @@ bool PI32V2AnchorBase::describe(MachineInstr &MI, Access &A, bool Fold) const {
   if (Fold && Def && Def->getOpcode() == PI32V2::ADD_S14_RRI &&
       Def->registerDefIsDead(PI32V2::PSR, MRI->getTargetRegisterInfo()) &&
       Def->getParent() == MI.getParent() &&
-      Def->getOperand(1).getReg().isVirtual() && Def->getOperand(2).isImm() &&
+      Def->getOperand(1).getReg().isVirtual() &&
+      !Def->getOperand(1).getSubReg() && Def->getOperand(2).isImm() &&
       MRI->hasOneNonDBGUse(A.Base)) {
     A.Via = Def;
     A.Base = Def->getOperand(1).getReg();
@@ -365,7 +366,8 @@ bool PI32V2AnchorBase::shareAcrossBlocks(MachineFunction &MF) {
       U.Add = &MI;
       Register Base;
       if (MI.getOpcode() == PI32V2::ADD_S14_RRI && MI.getOperand(1).isReg() &&
-          MI.getOperand(1).getReg().isVirtual() && MI.getOperand(2).isImm()) {
+          MI.getOperand(1).getReg().isVirtual() &&
+          !MI.getOperand(1).getSubReg() && MI.getOperand(2).isImm()) {
         Base = MI.getOperand(1).getReg();
         U.Imm = MI.getOperand(2).getImm();
       } else if (MI.getOpcode() == PI32V2::ADD_RRR_L) {
@@ -373,7 +375,8 @@ bool PI32V2AnchorBase::shareAcrossBlocks(MachineFunction &MF) {
         for (unsigned I = 1; I <= 2 && !U.Li; ++I) {
           Register C = MI.getOperand(I).getReg(), B = MI.getOperand(3 - I).getReg();
           MachineInstr *Li = C.isVirtual() ? MRI->getUniqueVRegDef(C) : nullptr;
-          if (!Li || !B.isVirtual() || B == C || !MRI->hasOneNonDBGUse(C) ||
+          if (!Li || !B.isVirtual() || MI.getOperand(3 - I).getSubReg() ||
+              B == C || !MRI->hasOneNonDBGUse(C) ||
               (Li->getOpcode() != PI32V2::LI_S16 && Li->getOpcode() != PI32V2::LI_U32) ||
               !Li->getOperand(1).isImm())
             continue;
