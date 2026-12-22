@@ -408,10 +408,9 @@ public:
   static const mask blank        = _ISBLANK;
   static const mask __regex_word = 0x8000;
 #  elif _LIBCPP_LIBC_NEWLIB
-  // Same type as Newlib's _ctype_ array in newlib/libc/include/ctype.h.
-  typedef char mask;
-  // In case char is signed, static_cast is needed to avoid warning on
-  // positive value becomming negative.
+  // Newlib's _ctype_ array is of char. Unsigned here, whatever char is: with _B (0x80) a negative mask would have
+  // all the higher bits in regex_traits' wider type, __regex_word's included.
+  typedef unsigned char mask;
   static const mask space  = static_cast<mask>(_S);
   static const mask print  = static_cast<mask>(_P | _U | _L | _N | _B);
   static const mask cntrl  = static_cast<mask>(_C);

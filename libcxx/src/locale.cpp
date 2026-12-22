@@ -911,7 +911,7 @@ const ctype<char>::mask* ctype<char>::classic_table() noexcept {
   return *__ctype_b_loc();
 #  elif _LIBCPP_LIBC_NEWLIB
   // Newlib has a 257-entry table in ctype_.c, where (char)0 starts at [1].
-  return _ctype_ + 1;
+  return reinterpret_cast<const mask*>(_ctype_ + 1);
 #  elif defined(_AIX)
   return (const unsigned int*)__lc_ctype_ptr->obj->mask;
 #  elif defined(__MVS__)

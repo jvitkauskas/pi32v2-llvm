@@ -13,8 +13,9 @@ branch (@COMMIT@). Unofficial; not affiliated with JieLi or M-VAVE.
 Each unpacks to one directory, which can live anywhere: `bin/` has `clang`, `ld.lld` and the `llvm-` tools (on
 Linux and macOS also `pi32v2-clang`, `pi32v2-ld`, `pi32v2-objcopy`, ...). clang targets pi32v2 by default and
 links compiler-rt's builtins, with [pi32v2-isa](https://github.com/jvitkauskas/pi32v2-isa)'s runtime
-(@ISA@), by itself. There is no C library: firmware brings its own start-up code and linker script and links with
-`-nostartfiles -nolibc`. How to use it:
+(@ISA@), by itself. The C library is [picolibc](https://github.com/picolibc/picolibc) and the C++ library LLVM's
+libc++, without exceptions and threads (`-fno-exceptions`). Firmware brings its own start-up code and linker script
+and links with `-nostartfiles`. How to use it:
 [TOOLCHAIN.md](https://github.com/jvitkauskas/pi32v2-isa/blob/main/docs/TOOLCHAIN.md).
 
 macOS marks downloads from a browser as quarantined; `xattr -dr com.apple.quarantine pi32v2-llvm-@VERSION@-macos-*`
@@ -33,4 +34,4 @@ In GitHub Actions, pi32v2-isa's `setup-pi32v2` action downloads the package for 
 ```
 
 Licence: LLVM's, Apache-2.0 with LLVM exceptions (`LICENSE.TXT` in each package); the runtime functions from
-pi32v2-isa are MIT-0.
+pi32v2-isa are MIT-0, and picolibc is under BSD-style licences (`lib/clang-runtimes/pi32v2/COPYING.picolibc`).
