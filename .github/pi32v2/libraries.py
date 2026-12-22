@@ -55,11 +55,11 @@ LIBCXX_OPTIONS = {
 }
 
 
-def run(log, *cmd):
+def run(log, *cmd, **env):
     """run a command with its output in a file, shown only when it fails"""
     print("+", " ".join(str(c) for c in cmd), flush=True)
     with log.open("w", encoding="utf-8") as f:
-        status = subprocess.run([str(c) for c in cmd], stdout=f, stderr=subprocess.STDOUT).returncode
+        status = subprocess.run([str(c) for c in cmd], stdout=f, stderr=subprocess.STDOUT, env=os.environ | env).returncode
     if status:
         lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
         errors = [n for n, line in enumerate(lines) if "FAILED:" in line or "rror:" in line]
@@ -124,8 +124,9 @@ skip_sanity_check = true
 """, encoding="utf-8", newline="\n")
     out = build / "build"
     run(build / "setup.log", "meson", "setup", *(f"-D{k}={v}" for k, v in MESON_OPTIONS.items()), "-Dincludedir=include", "-Dlibdir=lib",
-        "--prefix", install, "--cross-file", cross, out, src)
-    run(build / "build.log", "ninja", "-C", out, "install")
+        "--prefix", "/", "--cross-file", cross, out, src)
+    # (Meson takes the prefix for a path of the target system, so it has no drive letter)
+    run(build / "build.log", "ninja", "-C", out, "install", DESTDIR=str(install))
 
 
 def libcxx(src, bin_, flags, build, install, jobs):
