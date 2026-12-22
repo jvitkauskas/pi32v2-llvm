@@ -14,7 +14,7 @@ permissions:
 
 env:
   # pi32v2-isa's runtime (tools/llvm/runtime), folded into the builtins
-  PI32V2_ISA_REF: 058b89bb835d12b194a9f13f51ec153c1d6cc24b
+  PI32V2_ISA_REF: 184ce0f0b2ce47fc19c323f8b00c3ab10160411f
 
 jobs:
   build:
@@ -47,7 +47,10 @@ jobs:
             clang
             lld
             libc
-            libunwind/include
+            libcxx
+            libcxxabi
+            libunwind
+            runtimes
             third-party
             compiler-rt/lib/builtins
       - uses: actions/checkout@v4
@@ -57,13 +60,13 @@ jobs:
           path: pi32v2-isa
       - name: Tools (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build lld
+        run: sudo apt-get update && sudo apt-get install -y ninja-build lld meson
       - name: Tools (macOS)
         if: runner.os == 'macOS'
-        run: brew install ninja
+        run: brew install ninja meson
       - name: Tools (Windows)
         if: runner.os == 'Windows'
-        run: python -m pip install ninja
+        run: python -m pip install ninja meson
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
       # (not on macOS: its brew install hung there twice for pi32v2-23.1.7-4,

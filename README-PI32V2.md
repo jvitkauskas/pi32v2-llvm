@@ -20,6 +20,14 @@ That repository also has the documentation: the backend's status and how it is c
 toolchain ([docs/TOOLCHAIN.md](https://github.com/jvitkauskas/pi32v2-isa/blob/main/docs/TOOLCHAIN.md)), the ISA,
 the ABI and the hardware results.
 
+## C and C++ libraries
+
+The release packages have picolibc and libc++ (without exceptions and threads), which `.github/pi32v2/libraries.py`
+builds with an installed toolchain; picolibc's port is in `.github/pi32v2/picolibc`. The driver finds them in
+`lib/clang-runtimes/pi32v2`, and takes the ones that use the floating point unit (`lib/fpu`) for `-mcpu=r3` and
+`ac791n`. How to use them:
+[docs/TOOLCHAIN.md](https://github.com/jvitkauskas/pi32v2-isa/blob/main/docs/TOOLCHAIN.md#the-c-and-c-libraries).
+
 ## Short hardware loops
 
 Pass `-mllvm -pi32v2-rep-loops` to Clang to try `rep` on short counted loops. It replaces a

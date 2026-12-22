@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # Build the pi32v2 toolchain package on Linux, macOS or Windows: clang, ld.lld and the binary tools with only the
-# PI32V2 target, compiler-rt's builtins with pi32v2-isa's runtime folded in (the driver finds them itself), and on
-# Linux and macOS the pi32v2- prefixed names; installed in OUT/NAME and packed next to it as NAME.tar.xz (NAME.zip
-# on Windows). pi32v2-isa's tools/llvm/package.sh is the same for a local Linux build.
+# PI32V2 target, compiler-rt's builtins with pi32v2-isa's runtime folded in, picolibc and libc++ (libraries.py; the
+# driver finds them all itself), and on Linux and macOS the pi32v2- prefixed names; installed in OUT/NAME and packed
+# next to it as NAME.tar.xz (NAME.zip on Windows). pi32v2-isa's tools/llvm/package.sh is the same for a local Linux build.
 #
 #   package.py --src LLVM_PROJECT --isa PI32V2_ISA --build BUILD_DIR --out OUT_DIR --name NAME [--tests]
 #
@@ -17,6 +17,8 @@ import sys
 import tarfile
 import zipfile
 from pathlib import Path
+
+import libraries
 
 TOOLS = ["llvm-ar", "llvm-ranlib", "llvm-nm", "llvm-objdump", "llvm-objcopy", "llvm-readobj", "llvm-readelf",
          "llvm-size", "llvm-strip", "llvm-mc", "llvm-addr2line", "llvm-symbolizer", "llvm-strings",
@@ -132,11 +134,14 @@ FM-1 and SMK-37), from https://github.com/jvitkauskas/pi32v2-llvm. Unofficial; n
 
 bin/ has {usage}, ld.lld and the llvm- tools{'' if WINDOWS else ' (also as pi32v2-objcopy, pi32v2-objdump, ...)'}.
 clang targets pi32v2 by default, links with ld.lld and finds compiler-rt's builtins (lib/clang/*/lib/pi32v2) by
-itself. There is no C library: link firmware with -nostartfiles -nolibc and its own start-up code and linker
-script. Documentation: https://github.com/jvitkauskas/pi32v2-isa/blob/main/docs/TOOLCHAIN.md
+itself, with the C library (picolibc {libraries.PICOLIBC}) and the C++ library (libc++, for -fno-exceptions) in
+lib/clang-runtimes/pi32v2. Link firmware with -nostartfiles and its own start-up code and linker script (and -nolibc
+if it brings its own C library). Documentation:
+https://github.com/jvitkauskas/pi32v2-isa/blob/main/docs/TOOLCHAIN.md
 
-Licence: LLVM's, Apache-2.0 with LLVM exceptions (LICENSE.TXT). The runtime functions from pi32v2-isa
-(tools/llvm/runtime) are MIT-0.
+Licence: LLVM's, Apache-2.0 with LLVM exceptions (LICENSE.TXT; libc++ also has LICENSE.libcxx.TXT). picolibc is under
+BSD-style licences (COPYING.picolibc, which programs linked with it must reproduce). The runtime functions from
+pi32v2-isa (tools/llvm/runtime) are MIT-0.
 """)
 
 
@@ -155,6 +160,21 @@ def smoke(prefix, work):
         if not re.search(rf"\s{re.escape(s)}$", syms, re.M):
             sys.exit(f"smoke test: {s} missing from the linked program:\n{syms}")
     run(bin_ / f"llvm-objdump{EXE}", "-d", "--disassemble-symbols=main", elf)
+    # the C and C++ libraries, for both kinds of CPU
+    cxx = work / "smoke.cpp"
+    cxx.write_text("#include <cmath>\n#include <cstdio>\n#include <map>\n#include <string>\n"
+                   "std::map<std::string, float> m;\n"
+                   'extern "C" { char __heap_start[4096], __heap_end[1]; [[noreturn]] void _exit(int) { for (;;) ; } }\n'
+                   "int main() {\n  char s[20];\n  m[\"x\"] += std::sin(m.size() + 0.5f);\n"
+                   '  return std::snprintf(s, sizeof s, "%f", m["x"]);\n}\n')
+    for cpu in ("generic", "ac791n"):
+        elf = work / f"smoke-{cpu}.elf"
+        run(bin_ / f"clang++{EXE}", f"-mcpu={cpu}", "-std=c++23", "-Os", "-fno-exceptions", "-nostartfiles",
+            "-Wl,-e,main,--gc-sections", cxx, "-o", elf)
+        syms = run(bin_ / f"llvm-nm{EXE}", elf, capture_output=True, text=True).stdout
+        # sinf multiplies with the FPU only in the FPU's libraries
+        if ("__mulsf3" in syms) != (cpu == "generic"):
+            sys.exit(f"smoke test: the wrong libraries for {cpu}:\n{syms}")
     if not WINDOWS:
         run(bin_ / "pi32v2-clang", "-O2", "-c", c, "-o", work / "smoke-prefixed.o")
         run(bin_ / "pi32v2-objcopy", "-O", "binary", elf, work / "smoke.bin")
@@ -195,6 +215,7 @@ def main():
     ap.add_argument("--name", required=True)
     ap.add_argument("--tests", action="store_true")
     ap.add_argument("--launcher", default=None, help="compiler launcher (ccache, sccache)")
+    ap.add_argument("--picolibc", type=Path, default=None, help="picolibc's release archive, instead of a download")
     a = ap.parse_args()
     src, isa, build, out = a.src.resolve(), a.isa.resolve(), a.build.resolve(), a.out.resolve()
     prefix = out / a.name
@@ -205,6 +226,7 @@ def main():
     run("cmake", "--build", build, "--target", "install-distribution-stripped")
     prune(prefix)
     builtins(src, isa, prefix, build / "pi32v2-runtime")
+    libraries.libraries(src, prefix, build / "pi32v2-libraries", a.picolibc)
     aliases(prefix)
     notes(src, isa, prefix, a.name)
     smoke(prefix, build / "pi32v2-smoke")
