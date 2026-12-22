@@ -247,7 +247,7 @@ public:
     else if (Name == "rets")
       Reg = PI32V2::RETS;
     else if (Name.consume_front("r") && !Name.getAsInteger(10, N) && N < 16 &&
-             (N == 0 || Name.front() != '0'))
+             (Name.size() == 1 || Name.front() != '0'))
       Reg = PI32V2::R0 + N;
     else
       return ParseStatus::NoMatch;

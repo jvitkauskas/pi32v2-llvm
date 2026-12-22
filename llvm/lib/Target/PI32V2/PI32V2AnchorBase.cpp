@@ -151,7 +151,8 @@ bool PI32V2AnchorBase::describe(MachineInstr &MI, Access &A, bool Fold) const {
     OffIdx = 1;
   }
   if (!MI.getOperand(BaseIdx).isReg() || !MI.getOperand(OffIdx).isImm() ||
-      !MI.getOperand(BaseIdx).getReg().isVirtual())
+      !MI.getOperand(BaseIdx).getReg().isVirtual() ||
+      MI.getOperand(BaseIdx).getSubReg())
     return false;
   A.Base = MI.getOperand(BaseIdx).getReg();
   A.Off = MI.getOperand(OffIdx).getImm();

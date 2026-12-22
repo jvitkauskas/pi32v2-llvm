@@ -198,13 +198,12 @@ FrameState PI32V2FrameInfo::entryOfOutlined(const MachineFunction &MF) {
       Pos -= Op.Bytes;
       break;
     case FrameOp::Pop:
-      for (unsigned R = 0, At = Pos; R < S.Saved.size(); ++R)
+      for (unsigned R = 0; R < S.Saved.size(); ++R)
         if (Op.Mask >> R & 1) {
           if (R > 3)
-            Pops.push_back({R, At});
-          At += 4;
+            Pops.push_back({R, Pos});
+          Pos += 4;
         }
-      Pos += Op.Bytes;
       break;
     case FrameOp::AddSP:
       Pos += Op.Bytes;
@@ -335,8 +334,9 @@ bool PI32V2FrameInfo::runOnMachineFunction(MachineFunction &MF) {
            Said = S;
          });
   }
-  if (Interrupt) {
-    MachineBasicBlock &MBB = MF.front();
+  for (MachineBasicBlock &MBB : MF) {
+    if (!Interrupt || (&MBB != &MF.front() && !MBB.isBeginSection()))
+      continue;
     unsigned Rets = MF.getSubtarget().getRegisterInfo()->getDwarfRegNum(
         PI32V2::RETS, /*isEH=*/true);
     BuildMI(

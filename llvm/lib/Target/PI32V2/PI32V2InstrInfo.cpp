@@ -823,9 +823,6 @@ void PI32V2InstrInfo::buildOutlinedFrame(
       if (!MO.isReg() || (MO.getReg() != PI32V2::RETS &&
                           !(MO.isImplicit() && MO.getReg() == PI32V2::SP)))
         Tail.add(MO);
-    // The callee returns through rets: a later round of the outliner must not
-    // put a call before this. (rets is reserved, so nothing else says so.)
-    Tail.addReg(PI32V2::RETS, RegState::Implicit);
     Call.eraseFromParent();
     End = Tail;
   } else {
@@ -839,23 +836,6 @@ void PI32V2InstrInfo::buildOutlinedFrame(
         !End->definesRegister(R, &RI))
       End->addOperand(MF, MachineOperand::CreateReg(R, /*isDef=*/false,
                                                     /*isImp=*/true));
-}
-
-// Whether an outlined function returns through the rets it is entered with,
-// and not one that it takes from the stack.
-static bool returnsThroughRets(const MachineBasicBlock &MBB) {
-  for (const MachineInstr &MI : MBB)
-    switch (MI.getOpcode()) {
-    case PI32V2::PseudoRET:
-    case PI32V2::PseudoTAIL:
-    case PI32V2::PUSH_RETS_RMASK:
-      return true;
-    case PI32V2::PseudoCALL:
-    case PI32V2::POP_RETS_RMASK:
-    case PI32V2::POP_PC_RMASK:
-      return false;
-    }
-  return true;
 }
 
 MachineBasicBlock::iterator PI32V2InstrInfo::insertOutlinedCall(
@@ -872,9 +852,6 @@ MachineBasicBlock::iterator PI32V2InstrInfo::insertOutlinedCall(
       for (const MachineOperand &MO : MI.operands())
         if (MO.isRegMask())
           Call.addRegMask(MO.getRegMask());
-        else if (returnsThroughRets(MF.front()))
-          Call.addReg(PI32V2::RETS,
-                      RegState::Implicit); // (as in a thunk, above)
   It = MBB.insert(It, Call);
   return It;
 }

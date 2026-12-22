@@ -35,5 +35,7 @@ f:
   .cfi_offset r16, -4
 # ERR: [[#@LINE+1]]:{{[0-9]+}}: error: expected a register: r0-r15, sp or rets
   .cfi_offset psr, -4
+# ERR: [[#@LINE+1]]:{{[0-9]+}}: error: expected a register: r0-r15, sp or rets
+  .cfi_offset r00, -4
 .endif
   .cfi_endproc
