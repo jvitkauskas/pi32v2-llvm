@@ -25,6 +25,10 @@ _LIBCPP_BEGIN_NAMESPACE_STD
 _LIBCPP_BEGIN_EXPLICIT_ABI_ANNOTATIONS
 
 [[gnu::weak]] void __libcpp_verbose_abort(char const* format, ...) noexcept {
+#ifdef _LIBCPP_SILENT_VERBOSE_ABORT
+  // Firmware: no message, which would link vfprintf and need a stderr. A program can define this function itself.
+  (void)format;
+#else
   // Write message to stderr. We do this before formatting into a
   // buffer so that we still get some information out if that fails.
   {
@@ -59,6 +63,7 @@ _LIBCPP_BEGIN_EXPLICIT_ABI_ANNOTATIONS
   closelog();
 #endif
   va_end(list);
+#endif // _LIBCPP_SILENT_VERBOSE_ABORT
 
   std::abort();
 }

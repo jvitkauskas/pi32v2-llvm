@@ -100,7 +100,8 @@ struct __impl_ref<_Func> {
 template <typename T, T* _Func>
 _LIBCPP_HIDE_FROM_ABI inline bool __is_function_overridden() noexcept {
 #  if !defined(_LIBCPP_CLANG_VER) || _LIBCPP_CLANG_VER >= 2101
-  __asm__("%cc0 = %cc1" : : "X"(__impl_ref<_Func>::__impl_), "X"(_Func));
+  // (.set rather than =, which is an instruction in some assembly languages, such as pi32v2's)
+  __asm__(".set %cc0, %cc1" : : "X"(__impl_ref<_Func>::__impl_), "X"(_Func));
 #  else
   __asm__("%c0 = %c1" : : "X"(__impl_ref<_Func>::__impl_), "X"(_Func));
 #  endif
