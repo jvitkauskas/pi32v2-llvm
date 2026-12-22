@@ -256,14 +256,24 @@ bool PI32V2InstrInfo::analyzeBranch(MachineBasicBlock &MBB,
   if (I == MBB.end() || !isUnpredicatedTerminator(*I))
     return false;
   // A terminator in an if block's part (PI32V2IfBlocks, at the end) runs only
-  // in its part: the block falls through otherwise. Not analyzable. (The parts
-  // are 7 instructions at most.)
+  // in its part: the block falls through otherwise. Not analyzable. The parts
+  // are 7 instructions at most, so the last opener is close; the terminators
+  // can also come after its parts.
   unsigned Back = 0;
   for (MachineBasicBlock::iterator J = I;; --J) {
-    if (!J->isDebugInstr()) {
-      if (PI32V2::isIfOpener(J->getOpcode()))
-        return true;
-      if (++Back > 8)
+    if (!J->isMetaInstruction()) {
+      if (PI32V2::isIfOpener(J->getOpcode())) {
+        int64_t Left = J->getOperand(2).getImm() + J->getOperand(3).getImm();
+        for (++J; Left > 0 && J != MBB.end(); ++J) {
+          if (J->isMetaInstruction())
+            continue;
+          if (J->isTerminator())
+            return true;
+          --Left;
+        }
+        break;
+      }
+      if (++Back > 9)
         break;
     }
     if (J == MBB.begin())
