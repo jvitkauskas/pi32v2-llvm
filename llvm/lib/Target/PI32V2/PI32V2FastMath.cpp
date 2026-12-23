@@ -99,8 +99,9 @@ static StringRef fastFunction(const CallInst &CI,
 
 bool PI32V2FastMath::runOnFunction(Function &F) {
   const auto &TM = getAnalysis<TargetPassConfig>().getTM<PI32V2TargetMachine>();
-  // copex came with the floating point unit
-  if (!TM.getSubtargetImpl(F)->hasFPRev1())
+  // The runtime helpers use floating-point instructions as well as copex.
+  const auto *ST = TM.getSubtargetImpl(F);
+  if (!ST->hasFPRev1() || !ST->hasCOPEX())
     return false;
   const TargetLibraryInfo &TLI =
       getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(F);

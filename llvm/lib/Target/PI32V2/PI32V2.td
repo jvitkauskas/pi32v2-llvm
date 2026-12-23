@@ -28,6 +28,9 @@ def FeatureFPRev1 : SubtargetFeature<"fprev1", "HasFPRev1", "true",
 def HasFPRev1 : Predicate<"Subtarget->hasFPRev1()">,
                 AssemblerPredicate<(all_of FeatureFPRev1), "fprev1">;
 
+def FeatureCOPEX : SubtargetFeature<"copex", "HasCOPEX", "true",
+                                    "CORDIC instruction (copex)">;
+
 // A chip whose hardware does not do what some forms say (pi32v2-isa, table key
 // `hw`): the compiler leaves those forms out, the assembler warns about them.
 def FeatureAC791N : SubtargetFeature<"ac791n", "IsAC791N", "true",
@@ -51,8 +54,9 @@ defm : RemapAllTargetPseudoPointerOperands<GPR>;
 //===----------------------------------------------------------------------===//
 
 def : ProcessorModel<"generic", NoSchedModel, []>;
-def : ProcessorModel<"r3", NoSchedModel, [FeatureFPRev1]>;
-def : ProcessorModel<"ac791n", NoSchedModel, [FeatureFPRev1, FeatureAC791N]>;
+def : ProcessorModel<"r3", NoSchedModel, [FeatureFPRev1, FeatureCOPEX]>;
+def : ProcessorModel<"ac791n", NoSchedModel,
+                     [FeatureFPRev1, FeatureCOPEX, FeatureAC791N]>;
 
 //===----------------------------------------------------------------------===//
 // Assembly

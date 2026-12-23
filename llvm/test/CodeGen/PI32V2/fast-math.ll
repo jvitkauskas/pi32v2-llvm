@@ -1,5 +1,10 @@
 ; RUN: llc -mtriple=pi32v2 -mcpu=ac791n < %s | FileCheck %s
 ; RUN: llc -mtriple=pi32v2 -mcpu=ac791n -O0 < %s | FileCheck %s
+; RUN: llc -mtriple=pi32v2 -mcpu=r3 < %s | FileCheck %s
+; RUN: llc -mtriple=pi32v2 -mcpu=ac791n -mattr=-copex < %s | FileCheck %s --check-prefix=GENERIC
+; RUN: llc -mtriple=pi32v2 -mcpu=generic -mattr=+fprev1 < %s | FileCheck %s --check-prefix=GENERIC
+; RUN: llc -mtriple=pi32v2 -mcpu=generic -mattr=+copex < %s | FileCheck %s --check-prefix=GENERIC
+; RUN: llc -mtriple=pi32v2 -mcpu=generic -mattr=+fprev1,+copex < %s | FileCheck %s
 ; RUN: llc -mtriple=pi32v2 < %s | FileCheck %s --check-prefix=GENERIC
 ; Float functions that may be approximate are the runtime's, by the CORDIC instruction (PI32V2FastMath.cpp).
 

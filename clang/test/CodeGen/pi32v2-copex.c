@@ -1,6 +1,9 @@
 // RUN: %clang_cc1 -triple pi32v2 -target-cpu ac791n -O1 -emit-llvm -o - %s | FileCheck %s
 // RUN: %clang_cc1 -triple pi32v2 -target-cpu ac791n -ffreestanding -Wall -Werror -pedantic -fsyntax-only %s
 // RUN: %clang_cc1 -triple pi32v2 -target-cpu ac791n -ffreestanding -Wall -Werror -x c++ -fsyntax-only %s
+// RUN: %clang_cc1 -triple pi32v2 -target-cpu r3 -ffreestanding -fsyntax-only %s
+// RUN: %clang_cc1 -triple pi32v2 -target-cpu generic -target-feature +copex -ffreestanding -fsyntax-only %s
+// RUN: not %clang_cc1 -triple pi32v2 -target-cpu ac791n -target-feature -copex -ffreestanding -fsyntax-only %s 2>&1 | FileCheck %s --check-prefix=GENERIC
 // RUN: not %clang_cc1 -triple pi32v2 -ffreestanding -fsyntax-only %s 2>&1 | FileCheck %s --check-prefix=GENERIC
 // REQUIRES: pi32v2-registered-target
 // The CORDIC instruction as a builtin, and pi32v2_copex.h.

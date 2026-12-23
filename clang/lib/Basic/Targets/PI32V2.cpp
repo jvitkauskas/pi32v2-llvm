@@ -60,6 +60,12 @@ bool PI32V2TargetInfo::setCPU(StringRef Name) {
 }
 
 bool PI32V2TargetInfo::hasFeature(StringRef Feature) const {
+  if (Feature == "copex") {
+    const auto &Features = getTargetOpts().FeatureMap;
+    if (auto It = Features.find(Feature); It != Features.end())
+      return It->getValue();
+    return CPU == "r3" || CPU == "ac791n";
+  }
   return Feature == "pi32v2";
 }
 
@@ -69,7 +75,7 @@ void PI32V2TargetInfo::getTargetDefines(const LangOptions &Opts,
   Builder.defineMacro("__PI32V2__");
   Builder.defineMacro("__ELF__");
   // The CORDIC instruction, which pi32v2_copex.h needs.
-  if (CPU == "r3" || CPU == "ac791n")
+  if (hasFeature("copex"))
     Builder.defineMacro("__PI32V2_COPEX__");
   // libc++ needs all of the C library's declarations, as on other bare-metal targets.
   if (Opts.CPlusPlus)
