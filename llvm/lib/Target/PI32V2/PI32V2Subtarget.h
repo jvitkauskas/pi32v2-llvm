@@ -68,6 +68,7 @@ public:
 
   bool hasInstRev3() const { return HasInstRev3; }
   bool hasFPRev1() const { return HasFPRev1; }
+  bool hasCOPEX() const { return HasCOPEX; }
   bool isAC791N() const { return IsAC791N; }
 
   void ParseSubtargetFeatures(StringRef CPU, StringRef TuneCPU, StringRef FS);
